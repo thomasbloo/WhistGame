@@ -1,12 +1,13 @@
 import { LinearFilter, LinearMipmapLinearFilter, SRGBColorSpace, TextureLoader, type Texture } from 'three';
 import { isRed, type Suit } from '../../engine/cards';
+import { asset } from '../asset';
 
 const RED = '#c4121f';
 const INK = '#14151c';
 
 /** Atlas des 52 faces et du dos, tiré de la planche officielle (tools/bake-cards.ts). */
 export async function loadAtlas(anisotropy: number): Promise<Texture> {
-  const t = await new TextureLoader().loadAsync(`${import.meta.env.BASE_URL}textures/cards.webp`);
+  const t = await new TextureLoader().loadAsync(asset('textures/cards.webp'));
   t.colorSpace = SRGBColorSpace;
   t.generateMipmaps = true;
   t.minFilter = LinearMipmapLinearFilter;

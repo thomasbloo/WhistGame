@@ -5,6 +5,10 @@ import '@fontsource/limelight/400.css';
 import './ui/style.css';
 import { Game } from './app/game';
 
+declare global {
+  interface Window { whistRecover(detail: string): void }
+}
+
 const canvas = document.querySelector<HTMLCanvasElement>('#scene')!;
 const loader = document.querySelector<HTMLElement>('#loader')!;
 const bar = loader.querySelector<HTMLElement>('.bar i')!;
@@ -23,8 +27,12 @@ async function main(): Promise<void> {
 main().catch((e: unknown) => {
   console.error(e);
   const webgl = !document.createElement('canvas').getContext('webgl2');
-  loader.querySelector('p')!.textContent = webgl
-    ? 'Ton navigateur ne propose pas WebGL 2, nécessaire au salon en 3D. Essaie une version récente de Chrome, Firefox ou Safari.'
-    : 'Le salon n’a pas pu ouvrir. Vérifie ta connexion puis recharge la page.';
-  loader.classList.add('failed');
+  if (webgl) {
+    loader.querySelector('p')!.textContent = 'Ton navigateur ne propose pas WebGL 2, nécessaire au salon en 3D. Essaie une version récente de Chrome, Firefox ou Safari.';
+    loader.classList.add('failed');
+    return;
+  }
+  // Une image manquante est signalée par un événement, pas par une erreur.
+  const src = e instanceof Event ? (e.target as HTMLImageElement | null)?.src : null;
+  window.whistRecover(src ? `Image introuvable : ${new URL(src).pathname.split('/').pop()}` : e instanceof Error ? e.message : String(e));
 });

@@ -100,6 +100,12 @@ async function play(page, stop, touch = false) {
         await barred.click({ force: true });
         if ((await dbg(page)).view.revision !== v.revision) problems.push('annonce interdite acceptée');
       }
+      // Chaque jeton répond sur toute sa zone : un doigt un peu haut ou bas ne prend pas le voisin.
+      const mixed = await page.evaluate(() => [...document.querySelectorAll('.chip')].filter((b) => {
+        const r = b.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
+        return [-16, 0, 16].some((d) => { const t = document.elementFromPoint(x, y + d); return t?.classList.contains('chip') && t !== b; });
+      }).map((b) => b.getAttribute('aria-label')));
+      if (mixed.length) problems.push(`jetons qui se chevauchent : ${mixed.join(', ')}`);
       const want = v.legal.forbidden === 0 ? 1 : 0;
       await page.getByRole('button', { name: `Annoncer ${want}`, exact: true }).click();
       if ((await dbg(page)).view.revision !== v.revision) problems.push('annonce envoyée sans confirmation');

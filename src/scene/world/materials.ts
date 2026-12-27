@@ -1,3 +1,4 @@
+import { asset } from '../asset';
 import {
   CanvasTexture, Color, DoubleSide, LinearMipmapLinearFilter, MeshStandardMaterial, RepeatWrapping, SRGBColorSpace,
   ShaderChunk, Texture, TextureLoader, type WebGLProgramParametersWithUniforms,
@@ -26,7 +27,7 @@ export async function loadTextures(onProgress?: () => void): Promise<TextureSet>
   const names = [...new Set(Object.values(TEXTURED))];
   const out: TextureSet = {};
   await Promise.all(names.map(async (n) => {
-    const t = await loader.loadAsync(`${import.meta.env.BASE_URL}textures/${n}.webp`);
+    const t = await loader.loadAsync(asset(`textures/${n}.webp`));
     t.colorSpace = SRGBColorSpace;
     t.wrapS = t.wrapT = RepeatWrapping;
     t.anisotropy = 8;

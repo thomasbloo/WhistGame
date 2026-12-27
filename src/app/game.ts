@@ -594,6 +594,8 @@ export class Game {
       const s = this.stage.toScreen(p);
       // Au-dessus du compteur mécanique : ni ses chiffres ni les cartes du pli ne sont couverts.
       s.y = this.stage.toScreen(a.tablePoint(0.735, 0, TABLE.height + 0.10)).y - 17;
+      const box = this.rackBox;
+      if (s.x > box.left - 70 && s.x < box.right + 70) s.y = Math.min(s.y, box.top - 42);
       const d = p.sub(rig.camera.position);
       const off = angleDelta(heading, Math.atan2(-d.x, -d.z));
       const pad = 58;
@@ -606,16 +608,22 @@ export class Game {
     }
   }
 
+  /** Rangée de jetons la plus haute à l'écran : les plaques s'en écartent. */
+  private rackBox = { top: Infinity, left: Infinity, right: -Infinity };
   /** Cale les boutons transparents sur les jetons en 3D. */
   private placeChips(): void {
     const { rack } = this.stage;
+    this.rackBox = { top: Infinity, left: Infinity, right: -Infinity };
     if (!rack.visible) return;
     const at = new Vector3(), side = this.stage.local!.tablePoint(0, 1, 0).setY(0);
     for (const key of this.hud.chipKeys) {
       if (!rack.point(key, at)) continue;
       const s = this.stage.toScreen(at), s2 = this.stage.toScreen(at.clone().addScaledVector(side, rack.spread.x));
       const w = Math.max(44, Math.hypot(s2.x - s.x, s2.y - s.y) - 2);
-      this.hud.placeChip(key, s.x, s.y, w, Math.max(44, w * 0.86));
+      this.hud.placeChip(key, s.x, s.y, w, 44);
+      const b = this.rackBox;
+      if (s.y < b.top - 12) this.rackBox = { top: s.y, left: s.x, right: s.x };
+      else if (s.y < b.top + 12) this.rackBox = { top: Math.min(b.top, s.y), left: Math.min(b.left, s.x), right: Math.max(b.right, s.x) };
     }
   }
 

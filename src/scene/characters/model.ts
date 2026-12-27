@@ -1,3 +1,4 @@
+import { asset } from '../asset';
 import {
   Bone, BufferAttribute, BufferGeometry, Color, FrontSide, MeshPhysicalMaterial, MeshStandardMaterial, Skeleton, SkinnedMesh, Sphere, Vector2, Vector3, Vector4,
   Matrix4, type WebGLProgramParametersWithUniforms,
@@ -31,7 +32,7 @@ export function loadModel(id: string): Promise<ModelData> {
 }
 
 export async function fetchGz(path: string): Promise<ArrayBuffer> {
-  const res = await fetch(`${import.meta.env.BASE_URL}${path}`);
+  const res = await fetch(asset(path));
   if (!res.ok || !res.body) throw new Error(`Ressource introuvable : ${path} (${res.status})`);
   return new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
 }

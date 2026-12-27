@@ -150,6 +150,9 @@ export class ChipRack {
   private appear = 0;
   private open = false;
   private spacing = { x: 0.08, z: 0.1 };
+  /** Hauteur d'une marche du présentoir, et ses marches de laiton. */
+  private step = 0;
+  private readonly stairs: Mesh[] = [];
   private readonly glow = glowTexture();
 
   constructor(parent: Object3D) {
@@ -233,7 +236,7 @@ export class ChipRack {
     this.root.rotation.y = angle;
     this.root.position.y = TABLE.height + 0.002;
     const dist = 0.90, pxPerM = heightPx / (2 * Math.tan((cam.fov * Math.PI) / 360) * dist);
-    const wide = Math.min(1.12, (2 * Math.tan((cam.fov * Math.PI) / 360) * dist * cam.aspect) * 0.90);
+    const wide = Math.min(1.12, (2 * Math.tan((cam.fov * Math.PI) / 360) * dist * cam.aspect) * 0.94);
     const sx = clamp(48 / pxPerM, 0.082, 0.15), sz = clamp(sx * 1.30, 0.105, 0.17);
     this.spacing = { x: sx, z: sz };
     this.size = clamp(sx / 0.082, 1, 1.5);
@@ -243,13 +246,26 @@ export class ChipRack {
       const k = Math.ceil(g.length / per), each = Math.ceil(g.length / k);
       for (let i = 0; i < k; i++) lines.push(g.slice(i * each, (i + 1) * each));
     }
-    const front = 0.37, z0 = front - (lines.length - 1) * sz;
+    // Vues de biais, les rangées se tassent. Chaque rangée arrière monte donc d'une marche,
+    // comme sur le présentoir d'un croupier, jusqu'à 45 px d'écart à l'écran.
+    const back = lines.length - 1;
+    // Le présentoir s'avance alors vers le joueur : la retourne, au centre, reste découverte.
+    const front = 0.37 + (this.rows.length > 1 ? (cam.aspect < 1 ? 0.12 : 0.03) : cam.aspect < 1 ? 0.23 : 0.13) * clamp((this.step * back) / 0.04, 0, 1), z0 = front - back * sz;
+    // Une longue rangée s'écarte du compteur du joueur, posé à sa droite.
+    const shift = Math.min(0, 0.385 - ((lines[back]?.length ?? 0) * sx) / 2);
+    if (back > 0) {
+      const y = (z: number, h: number) => (0.5 - probe.set(0, h, z).applyMatrix4(this.root.matrixWorld).project(cam).y * 0.5) * heightPx;
+      // Mesuré sur la rangée la plus lointaine, la plus tassée.
+      const flat = y(z0 + sz, 0) - y(z0, 0), rise = (y(z0, 0) - y(z0, 0.02)) / 0.02;
+      this.step = clamp((45 - flat) / Math.max(1, rise), 0, 0.075);
+    } else this.step = 0;
+    this.stand(lines, sx, sz, z0, shift);
     let n = 0;
     lines.forEach((line, row) => line.forEach((_, i) => {
       const s = this.slots[n++]!;
-      const x = (i - (line.length - 1) / 2) * sx;
+      const c = (i - (line.length - 1) / 2) * sx, x = c + shift;
       const slot = s.halo.parent!;
-      slot.position.set(x, 0, z0 + row * sz + 0.10 * x * x);
+      slot.position.set(x, (back - row) * this.step, z0 + row * sz + 0.10 * c * c);
       const on = this.selected.has(s.key), hov = this.hovered === s.key && s.allowed;
       s.lift = damp(s.lift, on ? 1 : hov ? 0.4 : 0, 12, dt);
       const k = clamp(this.appear * 1.4 - n * 0.02, 0, 1);
@@ -263,7 +279,27 @@ export class ChipRack {
     }));
     this.root.updateMatrixWorld(true);
   }
+
+  private stand(lines: RackItem[][], sx: number, sz: number, z0: number, shift: number): void {
+    const back = lines.length - 1;
+    while (this.stairs.length < back) {
+      const m = new Mesh(new BoxGeometry(1, 1, 1), tray);
+      m.castShadow = m.receiveShadow = true;
+      this.root.add(m);
+      this.stairs.push(m);
+    }
+    this.stairs.forEach((m, row) => {
+      const h = (back - row) * this.step * this.appear;
+      m.visible = row < back && h > 0.004;
+      if (!m.visible) return;
+      const w = lines[row]!.length * sx + 0.02;
+      m.scale.set(w, h, sz * 0.94);
+      m.position.set(shift, h / 2, z0 + row * sz + 0.012 * w * w);
+    });
+  }
 }
+const probe = new Vector3();
+const tray = new MeshStandardMaterial({ color: 0x2a160c, roughness: 0.55, metalness: 0.1 });
 
 // ————————————————————————————————————————————— Compteurs mécaniques
 

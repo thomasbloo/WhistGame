@@ -21,12 +21,43 @@
     #loader .bar{width:min(260px,60vw);height:2px;background:#3a2b1a;overflow:hidden}
     #loader .bar i{display:block;height:100%;background:#e8bd6c;transform:scaleX(0);transform-origin:left;transition:transform .3s}
     #loader.failed .bar{display:none}
+    #loader button{display:none;min-height:48px;padding:0 28px;border:1px solid #e8bd6c;border-radius:4px;background:#c8923f;color:#1a120a;font:500 18px Jost,system-ui,sans-serif;cursor:pointer}
+    #loader small{font:400 13px/1.4 Jost,system-ui,sans-serif;opacity:.55;max-width:44ch;overflow-wrap:anywhere}
+    #loader.retry button{display:block}
   </style>
 </head>
 <body>
   <canvas id="scene" aria-label="Salon de jeu en trois dimensions"></canvas>
   <div id="ui"></div>
-  <div id="loader"><h1>Whist Game</h1><div class="bar"><i></i></div><p>On prépare la table…</p></div>
+  <div id="loader"><h1>Whist Game</h1><div class="bar"><i></i></div><p>On prépare la table…</p><button type="button">Recharger</button><small></small></div>
+  <script>
+    // Page gardée en mémoire par le navigateur alors que le site a changé : on redemande
+    // la page au serveur, une fois automatiquement, puis à la demande.
+    (function () {
+      var KEY = 'whist-game.relance', box = document.getElementById('loader'), started = false;
+      function reload() {
+        var go = function () { location.reload(); };
+        fetch(location.href, { cache: 'reload' }).then(go, go);
+      }
+      window.whistRecover = function (detail) {
+        if (started) return;
+        started = true;
+        var last = 0;
+        try { last = +sessionStorage.getItem(KEY) || 0; sessionStorage.setItem(KEY, String(Date.now())); } catch (e) { last = Date.now(); }
+        if (Date.now() - last > 60000) {
+          box.querySelector('p').textContent = 'Mise à jour du salon…';
+          return reload();
+        }
+        box.querySelector('p').textContent = 'Le salon n’a pas pu ouvrir. Vérifie ta connexion, puis recharge.';
+        box.querySelector('small').textContent = detail;
+        box.classList.add('failed', 'retry');
+        box.querySelector('button').onclick = function () { this.disabled = true; reload(); };
+      };
+      window.addEventListener('error', function (e) {
+        if (e.target && e.target.tagName === 'SCRIPT') window.whistRecover('Programme du jeu introuvable');
+      }, true);
+    })();
+  </script>
   <script type="module" src="./src/main.ts"></script>
 </body>
 </html>
