@@ -588,6 +588,9 @@ export class Game {
       if (a.local) continue;
       const p = a.tablePoint(0.58, 0, TABLE.height);
       const s = this.stage.toScreen(p);
+      // Sous le compteur mécanique, jamais devant ses chiffres ; au-dessus quand la place manque.
+      if (h0 < 520) s.y = this.stage.toScreen(a.tablePoint(0.735, 0, TABLE.height + 0.10)).y - 17;
+      else s.y = Math.max(s.y, this.stage.toScreen(a.tablePoint(0.70, 0, TABLE.height)).y + 21);
       const d = p.sub(rig.camera.position);
       const off = angleDelta(heading, Math.atan2(-d.x, -d.z));
       const pad = 58;
@@ -618,11 +621,16 @@ export class Game {
     const top = this.hud.panelTop, stage = this.stage, me = stage.local;
     const h0 = this.canvas.clientHeight;
     const mid = me?.hand[Math.floor(me.hand.length / 2)];
-    // Les jetons d'annonce passent devant : l'éventail descend un peu.
-    let want = stage.rig.bidding && stage.rig.stance === 'neutral' ? -0.05 : 0;
+    let want = 0;
     if (top !== null && mid && stage.rig.stance === 'neutral' && !stage.rig.zoomTarget) {
       const edge = stage.toScreen(new Vector3(0, CARD_H / 2, 0).applyMatrix4(mid.matrixWorld)).y;
       want = Math.max(0, Math.min(0.13, stage.handLift + (edge - (top - Math.max(66, h0 * 0.11))) / (h0 * 2.2)));
+    }
+    if (stage.rig.bidding && mid && stage.rig.stance === 'neutral' && !stage.rig.zoomTarget) {
+      // L'éventail se glisse entre les jetons et le panneau, indices toujours lisibles.
+      const edge = stage.toScreen(new Vector3(0, CARD_H / 2, 0).applyMatrix4(mid.matrixWorld)).y, gap = this.hud.bidGap;
+      const goalY = Math.max(gap.top + 6, gap.bottom - Math.max(48, h0 * 0.2));
+      want = Math.max(-0.10, Math.min(0.08, stage.handLift + (edge - goalY) / (h0 * 2.2)));
     }
     stage.handLift += (want - stage.handLift) * 0.2;
   }

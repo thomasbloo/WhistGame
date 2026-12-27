@@ -9,7 +9,7 @@ const TEXTURED: Partial<Record<MatKey, string>> = {
   velvet: 'fabric', fabric: 'fabric',
 };
 const PARAMS: Record<MatKey, { rough: number; metal?: number; env?: number }> = {
-  walnut: { rough: 0.36, env: 0.8 }, parquet: { rough: 0.30, env: 0.6 }, wallpaper: { rough: 0.62, env: 0.5 }, marble: { rough: 0.16, env: 0.6 },
+  walnut: { rough: 0.36, env: 0.8 }, parquet: { rough: 0.30, env: 0.6 }, wallpaper: { rough: 0.62, env: 0.5 }, marble: { rough: 0.24, env: 0.25 },
   carpet: { rough: 1, env: 0.1 }, city: { rough: 1 },
   plaster: { rough: 0.8, env: 0.3 }, brass: { rough: 0.27, metal: 0.85, env: 1.9 },
   velvet: { rough: 0.95, env: 0.4 }, fabric: { rough: 1, env: 0.1 }, glow: { rough: 1 }, bottle: { rough: 0.08, env: 1.6 },

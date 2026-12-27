@@ -11,6 +11,8 @@ export class CameraRig {
   mode: 'menu' | 'walk' | 'seat' | 'showcase' | 'free' = 'menu';
   /** Personnage présenté pendant la préparation. */
   readonly showcase = new Vector3();
+  /** Sa taille, cheveux compris. */
+  showHeight = 1.78;
   stance: SeatStance = 'neutral';
   /** Regard libre du joueur, ajouté à la posture. */
   yaw = 0;
@@ -18,7 +20,7 @@ export class CameraRig {
   /** Cible du gros plan (adversaire consulté). */
   zoomTarget: Vector3 | null = null;
   blind = false;
-  /** Jetons d'annonce sur le tapis : le regard s'abaisse un peu. */
+  /** Jetons d'annonce présents sur le tapis. */
   bidding = false;
   motion = true;
   seatAngle = 0;
@@ -91,8 +93,8 @@ export class CameraRig {
     const port = this.portrait;
     const base = this.stance === 'hand' ? { pitch: -0.62, fwd: -0.01, up: 0.01, fov: port ? 62 : 44 }
       : this.stance === 'table' ? { pitch: port ? -0.34 : -0.33, fwd: -0.14, up: 0.05, fov: port ? 72 : 57 }
-        : this.blind && !this.bidding ? { pitch: port ? -0.24 : -0.25, fwd: -0.10, up: 0.02, fov: port ? 72 : 57 }
-          : { pitch: port ? -0.40 : -0.40, fwd: -0.14, up: 0.04, fov: port ? 74 : 57 };
+        : this.blind ? { pitch: port ? -0.20 : -0.17, fwd: -0.14, up: 0.02, fov: port ? 74 : 62 }
+          : { pitch: port ? -0.40 : -0.40, fwd: -0.14, up: 0.04, fov: port ? 80 : 57 };
     for (const key of ['pitch', 'fwd', 'up', 'fov'] as const) s[key] = damp(s[key], base[key], 5.5, dt);
     this.sy = damp(this.sy, this.yaw, 14, dt);
     this.sp = damp(this.sp, this.pitch, 14, dt);
@@ -124,11 +126,11 @@ export class CameraRig {
       wantFov = port ? 62 : 47;
       k = 2.5;
     } else if (this.mode === 'showcase') {
-      const c = this.showcase, dist = port ? 2.15 : 2.3;
+      const c = this.showcase, tall = Math.max(1, this.showHeight / 1.78), dist = (port ? 2.15 : 2.3) * tall;
       wantFov = port ? 62 : 47;
       const half = Math.tan(degToRad(wantFov) / 2) * dist;
       // Le panneau occupe la droite (paysage) ou le bas (portrait) : on décale le cadre.
-      const sx = port ? 0 : half * this.aspect * 0.46, mid = port ? 1.66 - 0.80 * half : 0.92;
+      const sx = port ? 0 : half * this.aspect * 0.46, mid = port ? 1.66 * tall - 0.80 * half : 0.92 * tall;
       wantPos.set(c.x + sx, mid + 0.10, c.z + dist);
       lookQuat(wantQ, wantPos, new Vector3(c.x + sx, mid, c.z));
       k = 4;
@@ -137,11 +139,12 @@ export class CameraRig {
       const tp = new Vector3(), tq = new Quaternion();
       const head = this.follow.clone().add(new Vector3(0, this.headY, 0));
       const dir = new Vector3(Math.sin(this.walkYaw) * Math.cos(this.walkPitch), Math.sin(this.walkPitch), Math.cos(this.walkYaw) * Math.cos(this.walkPitch));
-      const side = new Vector3(Math.cos(this.walkYaw), 0, -Math.sin(this.walkYaw)).multiplyScalar(port ? 0.12 : 0.46);
+      const side = new Vector3(Math.cos(this.walkYaw), 0, -Math.sin(this.walkYaw)).multiplyScalar((port ? 0.12 : 0.46) * (1 - 0.8 * MathUtils.smoothstep(this.follow.z, 3.2, 4.6)));
       const dist = freeDistance(head, dir, port ? 2.9 : 2.6);
       tp.copy(head).addScaledVector(dir, dist).addScaledVector(side, Math.min(1, dist));
       tp.x = clamp(tp.x, -ROOM.x + 0.25, ROOM.x - 0.25);
-      tp.z = clamp(tp.z, -ROOM.z + 0.25, ROOM.z - 0.25);
+      // Portes ouvertes : la caméra peut rester en retrait, sur le seuil.
+      tp.z = clamp(tp.z, -ROOM.z + 0.25, inDoorway(tp.x) ? ROOM.z + 2.4 : ROOM.z - 0.25);
       tp.y = clamp(tp.y, 0.35, ROOM.h - 0.35);
       lookQuat(tq, tp, head.clone().addScaledVector(side, 0.8).add(new Vector3(0, -0.12, 0)));
       const b = MathUtils.smootherstep(this.seatBlend, 0, 1);
@@ -183,12 +186,14 @@ function lookQuat(q: Quaternion, from: Vector3, to: Vector3): void {
     .multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.atan2(d.y, Math.hypot(d.x, d.z))));
 }
 
+const inDoorway = (x: number): boolean => Math.abs(x) < 0.95;
+
 /** Rapproche la caméra si un mur ou un meuble haut la gêne. */
 function freeDistance(o: Vector3, d: Vector3, max: number): number {
   let best = max;
   for (let t = 0.3; t <= max; t += 0.1) {
     const x = o.x + d.x * t, z = o.z + d.z * t, y = o.y + d.y * t;
-    const wall = Math.abs(x) > ROOM.x - 0.22 || Math.abs(z) > ROOM.z - 0.22 || y < 0.3 || y > ROOM.h - 0.3;
+    const wall = Math.abs(x) > ROOM.x - 0.22 || (Math.abs(z) > ROOM.z - 0.22 && !(z > 0 && inDoorway(x))) || y < 0.3 || y > ROOM.h - 0.3;
     const furniture = y < 1.05 && COLLIDERS.some((c) => (c.kind === 'circle'
       ? Math.hypot(x - c.x, z - c.z) < c.r + 0.1
       : Math.abs(x - c.x) < c.hx + 0.1 && Math.abs(z - c.z) < c.hz + 0.1));

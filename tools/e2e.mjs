@@ -95,13 +95,17 @@ async function play(page, stop, touch = false) {
     if (v.blind && v.hands[0] !== null) problems.push('la main cachée est visible du joueur local');
     if (v.legal.type === 'bid') {
       if (v.legal.forbidden !== null) {
-        const barred = page.locator('.num.barred');
-        if ((await barred.count()) !== 1 || (await barred.innerText()) !== String(v.legal.forbidden)) problems.push('annonce interdite mal signalée');
+        const barred = page.locator('.chip.barred');
+        if ((await barred.count()) !== 1 || (await barred.getAttribute('data-chip')) !== `n${v.legal.forbidden}`) problems.push('annonce interdite mal signalée');
         await barred.click({ force: true });
         if ((await dbg(page)).view.revision !== v.revision) problems.push('annonce interdite acceptée');
       }
       const want = v.legal.forbidden === 0 ? 1 : 0;
       await page.getByRole('button', { name: `Annoncer ${want}`, exact: true }).click();
+      if ((await dbg(page)).view.revision !== v.revision) problems.push('annonce envoyée sans confirmation');
+      const box = await page.locator('.chip').first().boundingBox();
+      if (box.width < 44 || box.height < 44) problems.push(`jeton trop petit pour le doigt : ${Math.round(box.width)}×${Math.round(box.height)}`);
+      await button(page, `Confirmer ${want}`).click();
     } else if (v.legal.type === 'auction') {
       if (v.legal.canPass) await button(page, 'Passer').click();
       else await button(page, /^Proposer/).click();
@@ -146,7 +150,8 @@ async function play(page, stop, touch = false) {
   }
 }
 
-try {
+// Trois parcours indépendants, menés de front pour gagner du temps.
+async function desktop() {
   console.log('Ordinateur : du menu à la revanche');
   const p = await open({ viewport: { width: 1280, height: 720 } });
   await shot(p, '01-menu');
@@ -218,9 +223,12 @@ try {
   const again = await dbg(p);
   check(again.view.scores.every((s) => s === 0) && again.view.history.length === 0 && again.view.sequence.length === 5, 'revanche : scores à zéro, mêmes réglages');
   await p.context().close();
+}
 
+const phone = { hasTouch: true, isMobile: true, userAgent: 'Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 Chrome/143 Mobile Safari/537.36' };
+async function landscape() {
   console.log('Téléphone couché : enchère à 13 cartes');
-  const phone = { hasTouch: true, isMobile: true, userAgent: 'Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 Chrome/143 Mobile Safari/537.36' };
+  let seen;
   const m = await open({ ...phone, viewport: { width: 844, height: 390 } }, '?essai=enchere&donneur=1&graine=9');
   seen = await play(m, async (d) => d.view?.phase === 'bidding' && d.settled && d.view.active === 0, true);
   await m.waitForTimeout(700);
@@ -232,17 +240,19 @@ try {
   check(w.view.auction.best !== null && w.view.bids[w.view.auction.best.seat] === w.view.auction.best.count, 'contrat du gagnant figé comme annonce');
   check(w.view.turnUp === null && w.view.trump === w.view.auction.best.suit, 'atout issu de l’enchère');
   await m.context().close();
+}
 
+async function portrait() {
   console.log('Téléphone debout : main de 17 cartes');
   const q = await open({ ...phone, viewport: { width: 390, height: 844 } }, '?essai=main17&donneur=2&graine=4');
-  seen = await play(q, async (d) => d.view?.phase === 'playing' && d.settled && d.view.active === 0 && d.view.tricks.length === 1, true);
+  const seen = await play(q, async (d) => d.view?.phase === 'playing' && d.settled && d.view.active === 0 && d.view.tricks.length === 1, true);
   await q.waitForTimeout(600);
   await shot(q, '10-debout-main');
   check(seen.clicks > 0, 'main de 17 cartes jouable au doigt');
   await q.context().close();
-} catch (e) {
-  problems.push(`interruption : ${e.stack}`);
 }
+
+for (const r of await Promise.allSettled([desktop(), landscape(), portrait()])) if (r.status === 'rejected') problems.push(`interruption : ${r.reason.stack}`);
 await browser.close();
 server?.kill();
 if (problems.length) {

@@ -159,7 +159,7 @@ export class SeatActor {
         const a = (xs[i]! + shift) / R;
         const sel = this.selected === i, hov = this.focus === i;
         const up = sel ? 0.034 : hov ? 0.018 : 0;
-        target.set(Math.sin(a) * (R + up), Math.cos(a) * (R + up) - R, i * 0.0013 + (sel ? 0.002 : 0));
+        target.set(Math.sin(a) * (R + up), Math.cos(a) * (R + up) - R, i * 0.0013);
         tq.setFromAxisAngle(Z, -a);
         c.position.lerp(target, kc);
         c.quaternion.slerp(tq, kc);
@@ -228,7 +228,7 @@ export class SeatActor {
       target.premultiply(v.cameraMatrix);
     } else {
       const f = this.char.forehead(new Vector3());
-      target.compose(f.add(new Vector3(0, 0.030 + CARD_H * 0.56, 0.026)), new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -0.13), new Vector3(1.12, 1.12, 1.12));
+      target.compose(f.add(new Vector3(0, 0.030 + CARD_H * 0.56, 0.026)), new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -0.13), new Vector3(1.28, 1.28, 1.28));
       target.premultiply(this.char.headMatrix());
     }
     const p = new Vector3(), q = new Quaternion(), s = new Vector3();
@@ -237,7 +237,7 @@ export class SeatActor {
     const kk = this.raise >= 1 && this.local ? 1 - Math.exp(-26 * dt) : k + (1 - k) * Math.max(0, this.raise - 0.5) * 0.6;
     c.position.lerp(p, kk);
     c.quaternion.slerp(q, kk);
-    c.scale.setScalar(damp(c.scale.x, this.local ? 0.66 : 1.12, 8, dt));
+    c.scale.setScalar(damp(c.scale.x, this.local ? 0.66 : 1.28, 8, dt));
     c.bend = damp(c.bend, 0, 8, dt);
   }
   startForehead(c: CardProp): void {
@@ -272,10 +272,10 @@ export class SeatActor {
     const x = new Vector3(1, 0, 0).applyQuaternion(q), y = new Vector3(0, 1, 0).applyQuaternion(q), z = new Vector3(0, 0, 1).applyQuaternion(q);
     // La face regarde dehors : vue du porteur, sa droite est du côté −x de la carte.
     const m = this.cardHand === 'L' ? -1 : 1;
-    const edge = p.clone().addScaledVector(x, -m * CARD_W * 0.44 * c.scale.x).addScaledVector(y, CARD_H * (this.local ? 0.14 : -0.10));
+    const edge = p.clone().addScaledVector(x, -m * CARD_W * 0.44 * c.scale.x).addScaledVector(y, CARD_H * (this.local ? 0.14 : -0.26));
     const f = x.clone().multiplyScalar(0.85 * m).addScaledVector(y, this.local ? -0.05 : 0.5).addScaledVector(z, this.local ? 0.1 : 0).normalize();
     const hs = this.char.build.hand;
-    const pos = edge.addScaledVector(f, (this.local ? -0.13 : -0.122) * hs).addScaledVector(z, 0.020 * hs);
+    const pos = edge.addScaledVector(f, (this.local ? -0.13 : -0.122) * hs - (this.local ? 0 : 0.055 * (hs - 1))).addScaledVector(z, 0.020 * hs);
     return { pos, fingers: f, dorsal: z, pose: 'press', elbow: this.local ? 2.2 : 0.85 };
   }
 
@@ -309,7 +309,7 @@ export class SeatActor {
         // Carte au front : les épaules accompagnent la tête, le bras reste hors du champ.
         this.twist = damp(this.twist, this.forehead && v ? clamp(v.yaw, -1.3, 1.3) * 0.9 : 0, 12, dt);
         this.back = damp(this.back, this.forehead ? 1 : 0, 6, dt);
-        this.lifted = 0.30 * this.back;
+        this.lifted = 0.38 * this.back;
         const yaw = this.angle + this.twist, r = 0.12 * this.back, R0 = this.radius;
         ch.root.rotation.y = yaw + Math.PI;
         ch.root.position.set(Math.sin(this.angle) * R0 + Math.sin(yaw) * r, this.lifted, Math.cos(this.angle) * R0 + Math.cos(yaw) * r);

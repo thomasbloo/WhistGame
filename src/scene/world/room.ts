@@ -462,7 +462,7 @@ function curtain(g: Geo, x: number, s: number): void {
       const nz = 1, nx = -Math.cos(w) * amp * F * TAU / Math.max(0.1, wid) * s;
       const l = Math.hypot(nx, nz);
       return { p: [px, y, Math.sin(w) * amp], n: [nx / l, 0, nz / l] };
-    }, C.wine, s < 0);
+    }, rgb(0x6e1420), s < 0);
     g.at(s * 0.05, tie, 0.0, () => g.box('brass', 0, 0, 0, 0.26, 0.075, 0.13, C.brass));
   });
   g.at(x, y1 + 0.05, -ROOM.z + 0.13, () => g.box('brass', -s * 0.18, 0, 0, 0.95, 0.10, 0.17, C.brass, 'z'));

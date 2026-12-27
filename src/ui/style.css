@@ -169,7 +169,7 @@ legend { padding: 0; margin-bottom: 8px; font-weight: 500; }
 .panel.slim { gap: 6px; pointer-events: none; }
 .panel.slim p { background: #140e09de; padding: 6px 16px; border-radius: 3px; }
 .panel.slim .primary { min-width: 180px; font-size: 19px; }
-.panel.bids .talk { background: #140e09e0; padding: 8px 20px 9px; border-radius: 3px; gap: 1px; max-width: min(560px, calc(100vw - 210px)); } .panel.bids .talk p { background: none; padding: 0; }
+.panel.bids .talk { background: #140e09e0; padding: 8px 20px 9px; border-radius: 3px; gap: 1px 12px; max-width: min(560px, calc(100vw - 210px)); } .panel.bids .talk p { background: none; padding: 0; }
 .seat:not(.pinned, .talks) .score { display: none; }
 .talk { display: grid; gap: 4px; justify-items: center; }
 .panel .ask { font-size: 19px; font-weight: 500; text-align: center; text-wrap: balance; }

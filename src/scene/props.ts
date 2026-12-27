@@ -107,12 +107,12 @@ export class Chip extends Group {
   readonly face: MeshStandardMaterial;
   constructor(readonly label: string, readonly suit: Suit | null = null, color = CHIP_COLORS[(Number(label) || 0) % CHIP_COLORS.length]!) {
     super();
-    this.face = new MeshStandardMaterial({ map: chipFace(label, suit, color), roughness: 0.45, envMapIntensity: 0.5 });
+    this.face = new MeshStandardMaterial({ map: chipFace(label, suit, color), roughness: 0.92, envMapIntensity: 0.15 });
     this.mesh = new Mesh(chipGeometry, [chipEdge(color), this.face, this.face]);
     this.mesh.castShadow = this.mesh.receiveShadow = true;
     // Le haut du dessin s'éloigne du lecteur.
     this.mesh.rotation.y = Math.PI / 2;
-    this.face.color.setScalar(0.66);
+    this.face.color.setScalar(0.78);
     this.add(this.mesh);
   }
   free(): void {

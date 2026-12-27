@@ -52,6 +52,7 @@ export class Hud {
   private readonly tools = h('div.tools');
   private readonly chips = h('div.chips', { role: 'group' });
   private chipButtons = new Map<string, HTMLButtonElement>();
+  private readonly chipAt = new Map<string, { x: number; y: number; w: number }>();
   private rackKey = '';
   private picked: string[] = [];
   private onConfirm: (() => void) | null = null;
@@ -165,6 +166,12 @@ export class Hud {
     if (card === this.selected) return;
     this.selected = card;
     this.renderPanel();
+  }
+  /** Bande libre pour l'éventail pendant une annonce : sous les jetons, au-dessus du panneau. */
+  get bidGap(): { top: number; bottom: number } {
+    let top = 0;
+    for (const c of this.chipAt.values()) top = Math.max(top, c.y + c.w * 0.43);
+    return { top, bottom: this.panel.offsetTop };
   }
   /** Haut du panneau de choix, en pixels, ou null s'il est fermé. */
   get panelTop(): number | null {
@@ -288,6 +295,7 @@ export class Hud {
     if (rack.key === this.rackKey) return;
     this.rackKey = rack.key;
     this.chipButtons.clear();
+    this.chipAt.clear();
     this.chips.setAttribute('aria-label', rack.label);
     const make = (i: RackItem): HTMLElement => {
       const b = h('button.chip', {
@@ -313,9 +321,13 @@ export class Hud {
   placeChip(key: string, x: number, y: number, w: number, hh: number): void {
     const b = this.chipButtons.get(key);
     if (!b) return;
+    // Le regard respire : la cible ne suit que les vrais déplacements, sinon elle serait fuyante.
+    const old = this.chipAt.get(key);
+    if (old && Math.hypot(old.x - x, old.y - y) < 3 && Math.abs(old.w - w) < 2) return;
+    this.chipAt.set(key, { x, y, w });
     b.style.width = `${w.toFixed(0)}px`;
     b.style.height = `${hh.toFixed(0)}px`;
-    b.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-50%)`;
+    b.style.transform = `translate(${x.toFixed(0)}px,${y.toFixed(0)}px) translate(-50%,-50%)`;
   }
   /** Clavier : passe au jeton permis suivant ; `row` change de couleur à l'enchère. */
   moveChip(d: number, suits = false): boolean {

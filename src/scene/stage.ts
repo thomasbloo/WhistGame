@@ -124,7 +124,7 @@ export class Stage {
     this.actors.forEach((a, i) => {
       placeAtSeat(this.world.chairs[i]!.root, a.angle, a.radius + CHAIR_BACK);
       const c = new Counter();
-      c.root.position.copy(a.local ? a.tablePoint(0.60, 0.40, TABLE.height) : a.tablePoint(0.735, 0, TABLE.height));
+      c.root.position.copy(a.local ? a.tablePoint(0.47, 0.50, TABLE.height) : a.tablePoint(0.735, 0, TABLE.height));
       c.root.userData.size = a.local ? 0.78 : 1;
       this.world.scene.add(c.root);
       this.counters.push(c);
@@ -171,6 +171,7 @@ export class Stage {
     if (token !== this.modelToken) return ch.dispose();
     this.model?.dispose();
     this.model = ch;
+    this.rig.showHeight = ch.build.chinY + 0.42;
     ch.root.position.copy(at);
     ch.castShadow = false;
     ch.setExpression({ smile: 0.6, brow: 0.2 });
@@ -330,7 +331,6 @@ export class Stage {
     await this.tweens.run(1.9, (k) => {
       this.rig.seatBlend = k;
       if (k > 0.18) ch.sitTarget = 1;
-      if (k > 0.70) ch.showHead(false);
     });
     this.seatLocal();
   }
@@ -374,7 +374,6 @@ export class Stage {
     me.char.handGoals.L = me.char.handGoals.R = null;
     await this.tweens.run(1.5, (k) => {
       this.rig.seatBlend = 1 - k;
-      if (k > 0.3) me.char.showHead(true);
       at(chair.root, r0 + CHAIR_BACK + 0.24 * ease.out(k));
       at(me.char.root, r0 + 0.12 * ease.inOut(k));
     });
@@ -541,6 +540,8 @@ export class Stage {
     this.tweens.update(dt);
     this.updateWalk(dt);
     this.rig.update(dt);
+    // La tête du joueur disparaît quand la caméra y entre, jamais avant.
+    if (this.local) this.local.char.showHead(this.rig.seatBlend < 1 && this.rig.camera.position.distanceTo(this.local.headPosition()) > 0.45);
     const view = this.localHandView();
     for (const a of this.actors) if (a.present) a.update(dt, a.local && a.seated ? view : null);
     this.time += dt;

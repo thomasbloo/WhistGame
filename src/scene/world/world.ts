@@ -74,7 +74,7 @@ export class World {
       let material: Material;
       if (key === 'glow') material = new MeshBasicMaterial({ vertexColors: true });
       else if (key === 'city') {
-        const m = new MeshBasicMaterial({ map: this.textures.city!, color: new Color(0.55, 0.62, 0.66) });
+        const m = new MeshBasicMaterial({ map: this.textures.city!, color: new Color(0.46, 0.54, 0.58) });
         m.onBeforeCompile = (s) => {
           s.uniforms.uTime = this.cityTime;
           s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uTime;').replace('#include <map_fragment>', `#include <map_fragment>
@@ -204,7 +204,7 @@ export const CHAIR_R = 1.24;
 export function seatAngle(seat: number, count: number, facing = false): number {
   const t = (seat / count) * Math.PI * 2;
   if (!facing || seat === 0) return -t;
-  return -(Math.PI + (t - Math.PI) * (count === 3 ? 0.88 : 0.79));
+  return -(Math.PI + (t - Math.PI) * (count === 3 ? 0.62 : 0.79));
 }
 export const seatDir = (angle: number, out = new Vector3()): Vector3 => out.set(Math.sin(angle), 0, Math.cos(angle));
 
