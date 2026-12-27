@@ -46,6 +46,8 @@ export class Hud {
   private readonly last = h('div.last.plate');
   private readonly walk = h('div.walk');
   private seats: HTMLElement[] = [];
+  private widths: (number | null)[] = [];
+  private toolsTop = Infinity;
   private view: SeatView | null = null;
   private settled = false;
   private revealed = true;
@@ -66,6 +68,8 @@ export class Hud {
       return b;
     };
     append(this.corner, [corner('sound', 'Son', on.toggleSound), corner('fast', 'Vitesse rapide', on.toggleSpeed), corner('book', 'Carnet de jeu', on.notebook), corner('menu', 'Menu', on.menu)]);
+    this.toolButtons.book!.classList.add('needs-table');
+    this.toolButtons.fast!.classList.add('needs-table');
     const tool = (i: Icon, label: string, key: string, f: () => void) => {
       const b = h('button.tool', { title: `${label} (${key})`, onclick: () => { on.ui(); f(); } }, icon(i), h('span', null, label));
       this.toolButtons[i] = b;
@@ -118,6 +122,10 @@ export class Hud {
   placeSeat(i: number, x: number, y: number, visible: boolean, pinned: boolean): void {
     const el = this.seats[i];
     if (!el) return;
+    const half = (this.widths[i] ??= el.offsetWidth) / 2 + 8, w = this.root.clientWidth;
+    const portrait = this.root.clientHeight > w;
+    // Ni hors de l'écran, ni sous la colonne de boutons.
+    x = Math.max(half, Math.min(w - half - (!portrait && y > this.toolsTop ? 74 : 0), x));
     el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-50%)`;
     el.classList.toggle('away', !visible);
     el.classList.toggle('pinned', pinned);
@@ -138,12 +146,15 @@ export class Hud {
     this.selected = card;
     this.renderPanel();
   }
-  get panelOpen(): boolean {
-    return this.panel.classList.contains('open') && !this.panel.classList.contains('slim');
+  /** Haut du panneau de choix, en pixels, ou null s'il est fermé. */
+  get panelTop(): number | null {
+    return this.panel.classList.contains('open') && !this.panel.classList.contains('slim') ? this.panel.offsetTop : null;
   }
 
   private render(): void {
     const v = this.view!;
+    this.widths = [];
+    this.toolsTop = this.tools.offsetTop - 26;
     this.renderStatus(v);
     v.players.forEach((p, i) => this.renderSeat(v, i, p.name));
     this.renderPanel();
@@ -241,7 +252,7 @@ export class Hud {
     const ask = v.blind ? 'Regarde les cartes des autres. Penses-tu gagner le pli ?' : `Combien de plis penses-tu faire sur ${v.size} ?`;
     const total = placed.length ? `Déjà ${plural(sum, 'pli annoncé', 'plis annoncés')} pour ${v.size}.` : 'Tu parles en premier.';
     const why = forbidden === null ? null : `Tu es le dernier à parler : ${forbidden} est interdit, le total des annonces ferait exactement ${v.size}.`;
-    this.open('bids', h('p.ask', null, ask), h('p.sub', null, total, ' ', why && h('span.why', null, why)),
+    this.open('bids', h('div.talk', null, h('p.ask', null, ask), h('p.sub', null, total, ' ', why && h('span.why', null, why))),
       h('div.numbers', { role: 'group', 'aria-label': 'Ton annonce' }, Array.from({ length: v.size + 1 }, (_, n) => {
         const no = n === forbidden;
         return h('button.num', {
@@ -263,9 +274,8 @@ export class Hud {
     const redraw = () => this.auctionPanel(v, min, max, canPass);
     const set = (n: number) => { this.count = Math.max(min, Math.min(max, n)); this.on.ui(); redraw(); };
     this.open('auction',
-      h('p.ask', null, 'Choisir l’atout'),
-      h('p.sub', null, best ? ['Meilleur contrat : ', h('b', null, `${best.count} `, suitMark(best.suit)), ` par ${v.players[best.seat]!.name}. Il faut annoncer au moins ${min}.`]
-        : `Tu ouvres : choisis une couleur et un objectif de 0 à ${max}. Le meilleur contrat fixe l’atout.`),
+      h('div.talk', null, h('p.ask', null, 'Choisir l’atout'), h('p.sub', null, best ? ['Meilleur contrat : ', h('b', null, `${best.count} `, suitMark(best.suit)), ` par ${v.players[best.seat]!.name}. Il faut annoncer au moins ${min}.`]
+        : `Tu ouvres : choisis une couleur et un objectif de 0 à ${max}. Le meilleur contrat fixe l’atout.`)),
       h('div.bidrow', null,
         h('div.suits', { role: 'radiogroup', 'aria-label': 'Couleur d’atout' }, SUITS.map((s) => h('button.suitpick', {
           role: 'radio', 'aria-checked': String(s === this.suit), 'aria-label': SUIT_NAME[s], onclick: () => { this.suit = s; this.on.ui(); redraw(); },

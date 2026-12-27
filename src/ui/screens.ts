@@ -183,15 +183,15 @@ export function settingsDialog(s: Settings, on: (s: Settings) => void, extra: { 
   ]);
 }
 
-export function pauseDialog(on: { rules(): void; settings(): void; notebook(): void; quit(): void }): void {
+export function pauseDialog(on: { rules(): void; settings(): void; notebook: (() => void) | null; quit(): void }): void {
   const go = (f: () => void) => () => {
     d.close();
     f();
   };
   const d = openDialog('Pause', [h('div.stack', null,
-    h('button.primary', { onclick: () => d.close() }, 'Continuer'), h('button.ghost', { onclick: go(on.notebook) }, 'Carnet de jeu'),
+    h('button.primary', { onclick: () => d.close() }, 'Continuer'), on.notebook && h('button.ghost', { onclick: go(on.notebook) }, 'Carnet de jeu'),
     h('button.ghost', { onclick: go(on.rules) }, 'Règles'), h('button.ghost', { onclick: go(on.settings) }, 'Réglages'),
-    h('button.ghost', { onclick: go(on.quit) }, 'Quitter la table'), h('p.note', null, 'La partie est enregistrée après chaque action : tu la retrouveras au menu.'))]);
+    h('button.ghost', { onclick: go(on.quit) }, on.notebook ? 'Quitter la table' : 'Retour au menu'), on.notebook && h('p.note', null, 'La partie est enregistrée après chaque action : tu la retrouveras au menu.'))]);
 }
 
 /** Historique public : enchères, annonces, plis et donnes passées. */

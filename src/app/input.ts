@@ -99,7 +99,7 @@ export function bindInput(g: Game): void {
       const i = tap ? cardAt(p.x, p.y, 0.006) : me.focus;
       const card = i === null ? null : me.hand[i]?.face ?? null;
       if (card === null) return;
-      if (tap && card === g.selectedCard) g.confirm();
+      if (tap) g.tapCard(card);
       else g.select(card);
       return;
     }

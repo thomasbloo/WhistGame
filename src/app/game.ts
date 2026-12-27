@@ -9,6 +9,7 @@ import type { Emote } from '../scene/characters/character';
 import { Director } from '../scene/director';
 import { Stage, angleDelta } from '../scene/stage';
 import type { SeatActor } from '../scene/actor';
+import { CARD_H } from '../scene/cards/cards';
 import { Vector3 } from 'three';
 import { fill, h, plural, suitMark } from '../ui/dom';
 import { Hud } from '../ui/hud';
@@ -289,7 +290,10 @@ export class Game {
       this.audio.play('yourTurn');
       navigator.vibrate?.(18);
       if (v.legal.type === 'play') {
-        if (v.legal.cards.length === 1) this.select(v.legal.cards[0]!);
+        if (v.legal.cards.length === 1) {
+          this.select(v.legal.cards[0]!);
+          this.preselected = true;
+        }
         this.hint('jouer', 'Touche une carte pour la choisir, puis touche-la encore ou valide.', 4.5);
       }
       if (v.legal.type === 'playBlind') this.hint('poser', 'Tu ne connais pas ta carte : pose-la pour la découvrir.', 4);
@@ -416,8 +420,16 @@ export class Game {
     const me = this.stage.local;
     return me && me.selected !== null ? me.hand[me.selected]?.face ?? null : null;
   }
+  /** Carte proposée d'office parce qu'elle est seule permise : un toucher isolé ne doit pas la jouer. */
+  private preselected = false;
+  /** Toucher une carte : la première fois la choisit, la seconde la joue. */
+  tapCard(card: Card): void {
+    if (card === this.selectedCard && !this.preselected) this.confirm();
+    else this.select(card);
+  }
   select(card: Card | null): void {
     const me = this.stage.local;
+    this.preselected = false;
     if (!me) return;
     const i = card === null ? -1 : me.hand.findIndex((p) => p.face === card);
     if (i >= 0 && me.selected !== i) this.audio.play('slide', 0.35);
@@ -486,7 +498,7 @@ export class Game {
   pause(): void {
     if (document.querySelector('dialog[open]')) return;
     pauseDialog({
-      rules: rulesDialog, settings: () => this.openSettings(), notebook: () => this.notebook(),
+      rules: rulesDialog, settings: () => this.openSettings(), notebook: this.view ? () => this.notebook() : null,
       quit: () => void this.curtain(() => this.showMenu()),
     });
   }
@@ -531,7 +543,7 @@ export class Game {
     }
     if (this.mode !== 'table') return;
     if (this.zoomSeat !== null) actors[this.zoomSeat]!.headPosition(rig.zoomTarget!);
-    this.stage.handLift += ((this.hud.panelOpen && rig.stance === 'neutral' ? (rig.portrait ? 0.075 : 0.042) : 0) - this.stage.handLift) * Math.min(1, dt * 7);
+    this.liftHand();
     // Plaques nominatives, posées sur le bord de la table devant chacun.
     const w = this.canvas.clientWidth, h0 = this.canvas.clientHeight;
     const pinned = { [-1]: [] as SeatActor[], 1: [] as SeatActor[] };
@@ -551,6 +563,19 @@ export class Game {
     for (const side of [-1, 1] as const) {
       pinned[side].forEach((a, k) => this.hud.placeSeat(a.seat, side < 0 ? 62 : w - (rig.portrait ? 62 : 136), h0 * (rig.portrait ? 0.40 : 0.46) + k * 50, this.zoomSeat === null, true));
     }
+  }
+
+  /** Garde les indices de ses cartes visibles au-dessus du panneau de choix, quel que soit l'écran. */
+  private liftHand(): void {
+    const top = this.hud.panelTop, stage = this.stage, me = stage.local;
+    const h0 = this.canvas.clientHeight;
+    const mid = me?.hand[Math.floor(me.hand.length / 2)];
+    let want = 0;
+    if (top !== null && mid && stage.rig.stance === 'neutral' && !stage.rig.zoomTarget) {
+      const edge = stage.toScreen(new Vector3(0, CARD_H / 2, 0).applyMatrix4(mid.matrixWorld)).y;
+      want = Math.max(0, Math.min(0.13, stage.handLift + (edge - (top - Math.max(66, h0 * 0.11))) / (h0 * 2.2)));
+    }
+    stage.handLift += (want - stage.handLift) * 0.2;
   }
 
   /** État de la partie pour les essais automatisés ; passe par la vue autorisée du joueur. */

@@ -40,7 +40,16 @@ async function open(options, path = '') {
 }
 async function ready(page) {
   await page.waitForSelector('#loader', { state: 'detached', timeout: 120_000 });
-  await page.evaluate(() => { window.__whist.stage.timeScale = 5; });
+  await page.evaluate(() => { window.__whist.stage.timeScale = 6; });
+  await sharpness(page, 0.2);
+}
+/** Sans carte graphique, l'essai tourne en basse définition et ne repasse en pleine résolution que pour les captures. */
+const sharpness = (page, ratio) => page.evaluate((r) => { const s = window.__whist.stage; s.auto = false; s.ratio = r; s.resize(); }, ratio);
+async function shot(page, name) {
+  await sharpness(page, 1);
+  await page.waitForTimeout(700);
+  await page.screenshot({ path: `${OUT}/${name}.png` });
+  await sharpness(page, 0.2);
 }
 const dbg = (page) => page.evaluate(() => { const d = window.__whist.debug; return { mode: d.mode, settled: d.settled, view: d.view }; });
 const button = (page, name) => page.getByRole('button', { name }).first();
@@ -82,12 +91,13 @@ async function play(page, stop, touch = false) {
       await page.waitForTimeout(60);
       continue;
     }
+    if (process.env.E2E_TRACE) console.log(((Date.now() - t0) / 1000).toFixed(1), v.dealIndex, v.phase, JSON.stringify(v.legal));
     if (v.blind && v.hands[0] !== null) problems.push('la main cachée est visible du joueur local');
     if (v.legal.type === 'bid') {
       if (v.legal.forbidden !== null) {
         const barred = page.locator('.num.barred');
         if ((await barred.count()) !== 1 || (await barred.innerText()) !== String(v.legal.forbidden)) problems.push('annonce interdite mal signalée');
-        await barred.click();
+        await barred.click({ force: true });
         if ((await dbg(page)).view.revision !== v.revision) problems.push('annonce interdite acceptée');
       }
       const want = v.legal.forbidden === 0 ? 1 : 0;
@@ -108,7 +118,9 @@ async function play(page, stop, touch = false) {
         const q2 = await cardPoint(page, bad);
         await tap(q2.x, q2.y);
         await page.waitForTimeout(200);
-        if ((await dbg(page)).view.revision !== v.revision) problems.push('carte interdite acceptée');
+        const now = (await dbg(page)).view;
+        if (!now.hands[0].includes(bad)) problems.push('carte interdite acceptée');
+        else if (now.revision !== v.revision) problems.push('carte jouée sans confirmation en visant une carte interdite');
         seen.illegalRefused = true;
       }
       const c = v.legal.cards[0];
@@ -137,10 +149,10 @@ async function play(page, stop, touch = false) {
 try {
   console.log('Ordinateur : du menu à la revanche');
   const p = await open({ viewport: { width: 1280, height: 720 } });
-  await p.screenshot({ path: `${OUT}/01-menu.png` });
+  await shot(p, '01-menu');
   await button(p, 'Jouer contre les bots').click();
   await p.waitForTimeout(1500);
-  await p.screenshot({ path: `${OUT}/02-tenue.png` });
+  await shot(p, '02-tenue');
   await p.getByRole('tab', { name: 'La table' }).click();
   await p.getByRole('radio', { name: 'Aller-retour' }).click();
   for (let i = 0; i < 10; i++) await button(p, 'Moins').click();
@@ -149,7 +161,7 @@ try {
   await button(p, 'Entrer dans le salon').click();
   await p.waitForFunction(() => window.__whist.mode === 'walk', null, { timeout: 60_000 });
   await p.waitForTimeout(900);
-  await p.screenshot({ path: `${OUT}/03-marche.png` });
+  await shot(p, '03-marche');
   await p.evaluate(() => { window.__whist.stage.timeScale = 1; });
   const start = await p.evaluate(() => window.__whist.stage.local.char.root.position.toArray());
   // Marche au clavier vers la chaise, en corrigeant le cap comme un joueur.
@@ -177,15 +189,15 @@ try {
   check(near.can && Math.hypot(near.at[0] - start[0], near.at[2] - start[2]) > 0.4, 'marche jusqu’à la chaise libre');
   await p.keyboard.press('e');
   await p.waitForTimeout(2600);
-  await p.screenshot({ path: `${OUT}/04-assise.png` });
+  await shot(p, '04-assise');
   await p.waitForFunction(() => window.__whist.mode === 'table', null, { timeout: 60_000 });
   check(true, 'assise puis distribution');
-  await p.evaluate(() => { window.__whist.stage.timeScale = 5; });
+  await p.evaluate(() => { window.__whist.stage.timeScale = 6; });
 
   let seen = await play(p, async (d) => d.view && d.view.size === 2 && d.view.phase === 'playing' && d.settled && d.view.active === 0 && d.view.trick.length > 0 && d.view.dealIndex === 1);
   check(seen.blindShown, 'donne à une carte jouée à l’aveugle');
   const before = await dbg(p);
-  await p.screenshot({ path: `${OUT}/05-pli.png` });
+  await shot(p, '05-pli');
   await p.reload();
   await ready(p);
   await button(p, /Reprendre la partie/).click();
@@ -193,14 +205,14 @@ try {
   const after = await dbg(p);
   check(JSON.stringify(before.view) === JSON.stringify(after.view), 'recharge en plein pli : partie identique, aucune action rejouée');
   await p.waitForTimeout(800);
-  await p.screenshot({ path: `${OUT}/06-reprise.png` });
+  await shot(p, '06-reprise');
   seen = await play(p, async () => button(p, 'Revanche').isVisible().catch(() => false));
   check(seen.clicks > 0, 'cartes choisies en 3D puis jouées');
   const end = await dbg(p);
   const sum = end.view.players.map((_, i) => end.view.history.reduce((a, h) => a + (h.bids[i] === h.won[i] ? 5 * Math.max(1, h.bids[i]) : -5 * Math.abs(h.won[i] - h.bids[i])), 0));
   check(end.view.history.length === 5 && JSON.stringify(sum) === JSON.stringify(end.view.scores), 'cinq donnes, cumuls conformes au barème');
   await p.waitForTimeout(700);
-  await p.screenshot({ path: `${OUT}/07-classement.png` });
+  await shot(p, '07-classement');
   await button(p, 'Revanche').click();
   await p.waitForFunction(() => window.__whist.debug.view?.dealIndex === 0 && window.__whist.debug.settled, null, { timeout: 60_000 });
   const again = await dbg(p);
@@ -212,10 +224,10 @@ try {
   const m = await open({ ...phone, viewport: { width: 844, height: 390 } }, '?essai=enchere&donneur=1&graine=9');
   seen = await play(m, async (d) => d.view?.phase === 'bidding' && d.settled && d.view.active === 0, true);
   await m.waitForTimeout(700);
-  await m.screenshot({ path: `${OUT}/08-tel-annonce.png` });
+  await shot(m, '08-tel-annonce');
   seen = await play(m, async (d) => d.view?.phase === 'playing' && d.settled && d.view.active === 0 && d.view.tricks.length === 2, true);
   await m.waitForTimeout(500);
-  await m.screenshot({ path: `${OUT}/09-tel-pli.png` });
+  await shot(m, '09-tel-pli');
   const w = await dbg(m);
   check(w.view.auction.best !== null && w.view.bids[w.view.auction.best.seat] === w.view.auction.best.count, 'contrat du gagnant figé comme annonce');
   check(w.view.turnUp === null && w.view.trump === w.view.auction.best.suit, 'atout issu de l’enchère');
@@ -225,7 +237,7 @@ try {
   const q = await open({ ...phone, viewport: { width: 390, height: 844 } }, '?essai=main17&donneur=2&graine=4');
   seen = await play(q, async (d) => d.view?.phase === 'playing' && d.settled && d.view.active === 0 && d.view.tricks.length === 1, true);
   await q.waitForTimeout(600);
-  await q.screenshot({ path: `${OUT}/10-debout-main.png` });
+  await shot(q, '10-debout-main');
   check(seen.clicks > 0, 'main de 17 cartes jouable au doigt');
   await q.context().close();
 } catch (e) {

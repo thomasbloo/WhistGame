@@ -19,7 +19,7 @@ for (const s of steps) {
   try {
     if (k === 'wait') await p.waitForTimeout(Number(v));
     else if (k === 'shot') await p.screenshot({ path: v });
-    else if (k === 'click') await p.getByRole('button', { name: v }).or(p.getByRole('radio', { name: v })).or(p.getByRole('tab', { name: v })).first().click({ timeout: 15000 });
+    else if (k === 'click') await p.getByRole('button', { name: v }).or(p.getByRole('radio', { name: v })).or(p.getByRole('tab', { name: v })).or(p.getByRole('menuitem', { name: v })).first().click({ timeout: 15000 });
     else if (k === 'eval') console.log(JSON.stringify(await p.evaluate(v)));
     else if (k === 'until') await p.waitForFunction(v, null, { timeout: 90000 });
     else if (k === 'tap') { const [x, y] = v.split(',').map(Number); await (mobile ? p.touchscreen.tap(x, y) : p.mouse.click(x, y)); }

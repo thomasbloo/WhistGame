@@ -2,7 +2,7 @@ import { Quaternion, Vector3 } from 'three';
 import { sortHand, type Card } from '../engine/cards';
 import type { SeatEvent, SeatView } from '../engine/view';
 import { cardQuat, type SeatActor } from './actor';
-import { CARD_T, type CardProp } from './cards/cards';
+import type { CardProp } from './cards/cards';
 import { goal, type Emote } from './characters/character';
 import type { Stage } from './stage';
 import { ease } from './tween';
@@ -11,6 +11,8 @@ import { TABLE } from './world/room';
 export type SoundCue = 'flick' | 'slide' | 'place' | 'gather' | 'shuffle' | 'turn' | 'chime' | 'raise' | 'win' | 'lose' | 'knock' | 'chip';
 
 const TOP = TABLE.height + 0.0012;
+/** Écart entre cartes empilées : un paquet entier reste bas et ne masque pas le pli. */
+const DECK_T = 0.0005;
 const DOWN = new Vector3(0, -1, 0);
 const UP = new Vector3(0, 1, 0);
 
@@ -114,7 +116,7 @@ export class Director {
     }
 
     // Rassemble le paquet dans la main gauche du donneur.
-    const deckAt = (i: number) => dealer.frame.localToWorld(new Vector3(0.095, 0.825 + i * CARD_T, 0.315));
+    const deckAt = (i: number) => dealer.frame.localToWorld(new Vector3(0.095, 0.825 + i * DECK_T, 0.315));
     const deckQ = cardQuat(DOWN, dealer.tablePoint(-1, 0, 0).setY(0));
     const used = cards.props.filter((p) => p.shown);
     for (const p of used) this.toRoot(p);
@@ -171,7 +173,7 @@ export class Director {
         const seat = (e.dealer + j) % n;
         const prop = deck.pop()!;
         const pile = piles[seat]!;
-        const to = this.actors[seat]!.tablePoint(0.50, (Math.random() - 0.5) * 0.03, TOP + pile.length * CARD_T);
+        const to = this.actors[seat]!.tablePoint(0.50, (Math.random() - 0.5) * 0.03, TOP + pile.length * DECK_T);
         const q = cardQuat(DOWN, this.actors[seat]!.tablePoint(-1, (Math.random() - 0.5) * 0.35, 0).setY(0));
         pile.push(prop);
         landings.push(tweens.run(0, () => {
@@ -191,7 +193,7 @@ export class Director {
     this.center = deck;
     if (deck.length) {
       this.onSound('slide');
-      await Promise.all(deck.map((p, i) => tweens.move(p, { pos: new Vector3(0, TOP + i * CARD_T, 0), quat: q }, 0.45, { arc: 0.05 })));
+      await Promise.all(deck.map((p, i) => tweens.move(p, { pos: new Vector3(0, TOP + i * DECK_T, 0), quat: q }, 0.45, { arc: 0.05 })));
     }
     dealer.left = dealer.right = null;
     if (!alive()) return;
@@ -205,7 +207,7 @@ export class Director {
     this.onSound('turn');
     prop.face = card;
     const flat = cardQuat(UP, this.actors[this.localSeat]!.tablePoint(-1, 0, 0).setY(0));
-    const y = TOP + (this.center.length - 1) * CARD_T + 0.001;
+    const y = TOP + (this.center.length - 1) * DECK_T + 0.001;
     await tweens.move(prop, { pos: new Vector3(0, y, 0), quat: flat, scale: 1.08 }, 0.6, { arc: 0.11 });
     if (alive()) await this.wait(0.55);
   }
@@ -387,7 +389,7 @@ export class Director {
     this.onSound('gather');
     const mid = a.tablePoint(0.30, 0, TOP);
     const q = cardQuat(DOWN, a.tablePoint(-1, 0, 0).setY(0));
-    await Promise.all(trick.map((t, i) => tweens.move(t.prop, { pos: mid.clone().setY(TOP + i * CARD_T), quat: q, scale: 0.9 }, 0.34, { arc: 0.05, delay: i * 0.02 })));
+    await Promise.all(trick.map((t, i) => tweens.move(t.prop, { pos: mid.clone().setY(TOP + i * DECK_T), quat: q, scale: 0.9 }, 0.34, { arc: 0.05, delay: i * 0.02 })));
     if (!alive()) return;
     a.right = goal([-0.20, 0.78, 0.36], [0.2, -0.1, 1], [0.05, 1, 0.1], 'rest', 0.5);
     await Promise.all(trick.map((t, i) => {
@@ -405,7 +407,7 @@ export class Director {
   /** Paquets de plis empilés en quinconce, à droite du joueur. */
   private pileSpot(a: SeatActor, trick: number, i: number): { pos: Vector3; quat: Quaternion; scale: number } {
     const n = this.actors.length;
-    const pos = a.tablePoint(0.53, 0.215 + (trick % 5) * 0.012, TOP + (trick * n + i) * CARD_T);
+    const pos = a.tablePoint(0.53, 0.215 + (trick % 5) * 0.012, TOP + (trick * n + i) * DECK_T);
     const turn = trick % 2 ? 0.55 : -0.05;
     const f = a.tablePoint(-1, 0, 0).setY(0).applyAxisAngle(UP, turn + i * 0.01);
     return { pos, quat: cardQuat(DOWN, f), scale: 0.72 };
@@ -428,7 +430,7 @@ export class Director {
       for (let i = 0; i <= view.stockCount; i++) {
         const p = cards.take();
         const last = i === view.stockCount;
-        p.position.set(0, TOP + i * CARD_T, 0);
+        p.position.set(0, TOP + i * DECK_T, 0);
         p.quaternion.copy(cardQuat(last ? UP : DOWN, face));
         p.scale.setScalar(last ? 1.08 : 1);
         if (last) p.face = view.turnUp;
