@@ -8,7 +8,7 @@ const [size, url, ...steps] = process.argv.slice(2);
 const mobile = size.endsWith('m');
 const [w, h] = size.replace('m', '').split('x').map(Number);
 const b = await pw.chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
-const ctx = await b.newContext({ viewport: { width: w, height: h }, hasTouch: mobile, isMobile: mobile });
+const ctx = await b.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: Number(process.env.DSF ?? 1), hasTouch: mobile, isMobile: mobile });
 const p = await ctx.newPage();
 p.on('console', (m) => ['error', 'warning'].includes(m.type()) && !/GPU stall|Slow/.test(m.text()) && console.log('[console]', m.text().slice(0, 800)));
 p.on('pageerror', (e) => console.log('[pageerror]', e.stack?.slice(0, 800)));
