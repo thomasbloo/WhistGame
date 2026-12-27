@@ -1,0 +1,183 @@
+import { MathUtils, PerspectiveCamera, Quaternion, Raycaster, Vector2, Vector3 } from 'three';
+import { COLLIDERS, ROOM } from './world/room';
+
+const { clamp, damp, lerp, degToRad } = MathUtils;
+
+export type SeatStance = 'neutral' | 'hand' | 'table';
+
+/** Caméra unique : plan de menu, troisième personne, puis regard assis. */
+export class CameraRig {
+  readonly camera = new PerspectiveCamera(50, 1, 0.03, 40);
+  mode: 'menu' | 'walk' | 'seat' | 'free' = 'menu';
+  stance: SeatStance = 'neutral';
+  /** Regard libre du joueur, ajouté à la posture. */
+  yaw = 0;
+  pitch = 0;
+  /** Cible du gros plan (adversaire consulté). */
+  zoomTarget: Vector3 | null = null;
+  blind = false;
+  motion = true;
+  seatAngle = 0;
+  /** 0 = troisième personne, 1 = vue assise. */
+  seatBlend = 0;
+
+  walkYaw = Math.PI;
+  walkPitch = 0.18;
+  readonly follow = new Vector3();
+
+  private time = 0;
+  private aspect = 1;
+  private readonly pos = new Vector3(0, 1.8, 3);
+  private readonly quat = new Quaternion();
+  private fov = 50;
+  private snap = true;
+  private sy = 0;
+  private sp = 0;
+  private readonly stanceNow = { pitch: -0.35, fwd: 0, up: 0, fov: 52 };
+  readonly shake = { x: 0 };
+
+  resize(w: number, h: number): void {
+    this.aspect = w / h;
+    this.camera.aspect = this.aspect;
+    this.camera.updateProjectionMatrix();
+  }
+  get portrait(): boolean {
+    return this.aspect < 0.85;
+  }
+
+  look(dx: number, dy: number): void {
+    if (this.mode === 'walk') {
+      this.walkYaw -= dx;
+      this.walkPitch = clamp(this.walkPitch + dy, -0.15, 0.75);
+    } else if (this.mode === 'seat') {
+      const k = this.zoomTarget ? 0.5 : 1;
+      this.yaw = clamp(this.yaw - dx * k, -1.75, 1.75);
+      this.pitch = clamp(this.pitch - dy * k, -0.75, 0.75);
+    }
+  }
+  recenter(): void {
+    this.yaw = this.pitch = 0;
+    this.zoomTarget = null;
+    this.stance = 'neutral';
+    if (this.mode === 'walk') this.walkPitch = 0.18;
+  }
+  cut(): void {
+    this.snap = true;
+  }
+
+  /** Position de l'œil assis, dans le monde. */
+  eye(out = new Vector3()): Vector3 {
+    const r = 0.985 - this.stanceNow.fwd;
+    return out.set(Math.sin(this.seatAngle) * r, 1.235 + this.stanceNow.up, Math.cos(this.seatAngle) * r);
+  }
+
+  update(dt: number): void {
+    this.time += dt;
+    const wantPos = new Vector3(), wantQ = new Quaternion();
+    let wantFov = 50;
+    let k = 6;
+
+    // Posture assise, amortie séparément pour rester douce pendant le regard libre.
+    const s = this.stanceNow;
+    const port = this.portrait;
+    const base = this.stance === 'hand' ? { pitch: -0.66, fwd: -0.02, up: 0.01, fov: port ? 62 : 46 }
+      : this.stance === 'table' ? { pitch: -0.88, fwd: 0.34, up: 0.12, fov: port ? 60 : 44 }
+        : this.blind ? { pitch: port ? -0.24 : -0.27, fwd: 0, up: 0, fov: port ? 72 : 55 }
+          : { pitch: port ? -0.40 : -0.42, fwd: 0, up: 0, fov: port ? 74 : 56 };
+    for (const key of ['pitch', 'fwd', 'up', 'fov'] as const) s[key] = damp(s[key], base[key], 5.5, dt);
+    this.sy = damp(this.sy, this.yaw, 14, dt);
+    this.sp = damp(this.sp, this.pitch, 14, dt);
+
+    const seatPos = this.eye();
+    const seatQ = new Quaternion();
+    {
+      let yaw = this.seatAngle + this.sy, pitch = clamp(s.pitch + this.sp, -1.2, 0.55);
+      if (this.zoomTarget) {
+        const d = this.zoomTarget.clone().sub(seatPos);
+        yaw = Math.atan2(-d.x, -d.z) ;
+        pitch = Math.atan2(d.y + (this.blind ? 0.05 : -0.02), Math.hypot(d.x, d.z));
+      }
+      if (this.motion) {
+        pitch += Math.sin(this.time * 0.9) * 0.0022;
+        yaw += Math.sin(this.time * 0.53) * 0.0022;
+        seatPos.y += Math.sin(this.time * 1.5) * 0.0012;
+      }
+      seatQ.setFromAxisAngle(new Vector3(0, 1, 0), yaw).multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), pitch));
+    }
+
+    if (this.mode === 'menu') {
+      const t = this.motion ? this.time * 0.045 : 0.4;
+      const a = 0.35 + Math.sin(t) * 0.62;
+      const r = port ? 3.7 : 3.0;
+      wantPos.set(Math.sin(a) * r, 1.62 + 0.14 * Math.sin(t * 1.7), Math.cos(a) * r);
+      const look = new Vector3(port ? 0 : -0.42 * Math.cos(a), port ? 1.02 : 1.05, port ? 0 : 0.42 * Math.sin(a));
+      lookQuat(wantQ, wantPos, look);
+      wantFov = port ? 56 : 42;
+      k = 2.5;
+    } else {
+      // Troisième personne
+      const tp = new Vector3(), tq = new Quaternion();
+      const head = this.follow.clone().add(new Vector3(0, 1.45, 0));
+      const dir = new Vector3(Math.sin(this.walkYaw) * Math.cos(this.walkPitch), Math.sin(this.walkPitch), Math.cos(this.walkYaw) * Math.cos(this.walkPitch));
+      const side = new Vector3(Math.cos(this.walkYaw), 0, -Math.sin(this.walkYaw)).multiplyScalar(port ? 0.0 : 0.28);
+      const dist = freeDistance(head, dir, port ? 2.5 : 2.15);
+      tp.copy(head).addScaledVector(dir, dist).addScaledVector(side, Math.min(1, dist));
+      tp.x = clamp(tp.x, -ROOM.x + 0.25, ROOM.x - 0.25);
+      tp.z = clamp(tp.z, -ROOM.z + 0.25, ROOM.z - 0.25);
+      tp.y = clamp(tp.y, 0.35, ROOM.h - 0.35);
+      lookQuat(tq, tp, head.clone().addScaledVector(side, 0.8).add(new Vector3(0, -0.12, 0)));
+      const b = MathUtils.smootherstep(this.seatBlend, 0, 1);
+      wantPos.lerpVectors(tp, seatPos, b);
+      wantPos.y += Math.sin(b * Math.PI) * 0.28;
+      wantQ.slerpQuaternions(tq, seatQ, b);
+      wantFov = lerp(port ? 62 : 50, this.zoomTarget ? 21 : s.fov, b);
+      k = this.mode === 'seat' ? 11 : 12;
+      if (this.zoomTarget) k = 5;
+    }
+    if (this.mode === 'free') return;
+    const a = this.snap ? 1 : 1 - Math.exp(-k * dt);
+    this.snap = false;
+    this.pos.lerp(wantPos, a);
+    this.quat.slerp(wantQ, a);
+    this.fov += (wantFov - this.fov) * (this.zoomTarget ? 1 - Math.exp(-6 * dt) : a);
+    this.camera.position.copy(this.pos);
+    this.camera.quaternion.copy(this.quat);
+    if (Math.abs(this.camera.fov - this.fov) > 0.01) {
+      this.camera.fov = this.fov;
+      this.camera.updateProjectionMatrix();
+    }
+    this.camera.updateMatrixWorld();
+  }
+
+  ray(x: number, y: number, w: number, h: number): Raycaster {
+    const r = new Raycaster();
+    r.setFromCamera(new Vector2((x / w) * 2 - 1, -(y / h) * 2 + 1), this.camera);
+    return r;
+  }
+  get degFov(): number {
+    return degToRad(this.fov);
+  }
+}
+
+function lookQuat(q: Quaternion, from: Vector3, to: Vector3): void {
+  const d = to.clone().sub(from);
+  q.setFromAxisAngle(new Vector3(0, 1, 0), Math.atan2(-d.x, -d.z))
+    .multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.atan2(d.y, Math.hypot(d.x, d.z))));
+}
+
+/** Rapproche la caméra si un mur ou un meuble haut la gêne. */
+function freeDistance(o: Vector3, d: Vector3, max: number): number {
+  let best = max;
+  for (let t = 0.3; t <= max; t += 0.1) {
+    const x = o.x + d.x * t, z = o.z + d.z * t, y = o.y + d.y * t;
+    const wall = Math.abs(x) > ROOM.x - 0.22 || Math.abs(z) > ROOM.z - 0.22 || y < 0.3 || y > ROOM.h - 0.3;
+    const furniture = y < 1.05 && COLLIDERS.some((c) => (c.kind === 'circle'
+      ? Math.hypot(x - c.x, z - c.z) < c.r + 0.1
+      : Math.abs(x - c.x) < c.hx + 0.1 && Math.abs(z - c.z) < c.hz + 0.1));
+    if (wall || furniture) {
+      best = t - 0.12;
+      break;
+    }
+  }
+  return Math.max(0.55, best);
+}
