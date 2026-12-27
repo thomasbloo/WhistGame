@@ -120,11 +120,11 @@ legend { padding: 0; margin-bottom: 8px; font-weight: 500; }
 .hud > * { position: absolute; }
 .hud[data-mode=off] > *, .hud[data-mode=walk] > :not(.walk, .joystick, .corner, .ribbon), .hud[data-mode=table] > .walk, .hud[data-mode=table] > .joystick { display: none; }
 .plate { background: #140e09d6; box-shadow: inset 0 0 0 1px #8c642899; border-radius: 3px; }
-.status { left: calc(12px + var(--sal)); top: calc(12px + var(--sat)); display: flex; align-items: center; gap: 11px; padding: 8px 13px 8px 9px; }
-.trump { width: 46px; height: 52px; display: grid; place-items: center; background: #f6ead2; border-radius: 4px; }
-.trump .suit { font-size: 34px; line-height: 1; } .trump .red { color: #c22a2a; } .trump .black { color: #1a1715; } .trump .none { color: #b9a888; }
+.status { left: calc(12px + var(--sal)); top: calc(12px + var(--sat)); display: flex; align-items: center; gap: 10px; padding: 6px 12px 6px 7px; }
+.trump { width: 34px; height: 40px; display: grid; place-items: center; background: #f6ead2; border-radius: 4px; }
+.trump .suit { font-size: 26px; line-height: 1; } .trump .red { color: #c22a2a; } .trump .black { color: #1a1715; } .trump .none { color: #b9a888; }
 .lines { display: grid; line-height: 1.25; font-size: 14px; color: var(--muted); }
-.lines strong { font-size: 17px; font-weight: 500; color: var(--cream); }
+.lines strong { font-size: 16px; font-weight: 500; color: var(--cream); }
 .dir { font-size: 11px; color: var(--brass); }
 .status .round { pointer-events: auto; }
 .last { left: calc(12px + var(--sal)); top: calc(92px + var(--sat)); padding: 10px 14px 12px; }
@@ -169,11 +169,11 @@ legend { padding: 0; margin-bottom: 8px; font-weight: 500; }
 .panel.slim { gap: 6px; pointer-events: none; }
 .panel.slim p { background: #140e09de; padding: 6px 16px; border-radius: 3px; }
 .panel.slim .primary { min-width: 180px; font-size: 19px; }
-.panel.bids .talk { background: #140e09e0; padding: 8px 20px 9px; border-radius: 3px; gap: 1px 12px; max-width: min(560px, calc(100vw - 210px)); } .panel.bids .talk p { background: none; padding: 0; }
+.panel.bids .talk { display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; background: #140e09d6; padding: 5px 16px 6px; border-radius: 3px; gap: 0 12px; max-width: min(560px, calc(100vw - 210px)); } .panel.bids .talk p { background: none; padding: 0; }
 .seat:not(.pinned, .talks) .score { display: none; }
 .talk { display: grid; gap: 4px; justify-items: center; }
-.panel .ask { font-size: 19px; font-weight: 500; text-align: center; text-wrap: balance; }
-.panel .sub { font-size: 15px; color: var(--muted); text-align: center; text-wrap: balance; }
+.panel .ask { font-size: 17px; font-weight: 500; text-align: center; text-wrap: balance; }
+.panel .sub { font-size: 14px; color: var(--muted); text-align: center; text-wrap: balance; }
 .why { color: #ffb59f; } .warn { color: #ffb59f; }
 .bidrow { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 12px; }
 
@@ -234,21 +234,36 @@ select { font: inherit; color: inherit; background: #2b1d10; border: 1px solid v
 .xscroll { overflow-x: auto; touch-action: pan-x pan-y; } .xscroll td, .xscroll th { white-space: nowrap; }
 .total td { font-weight: 700; }
 
+/* Téléphone : la scène d'abord. Son, vitesse et carnet passent dans le menu Pause. */
+.flips { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.flip[aria-pressed=true] { background: #4a3110; box-shadow: inset 0 0 0 1.5px var(--brass); }
+@media (max-height: 520px), (max-aspect-ratio: 85/100) {
+  .corner .roomy { display: none; }
+  .status { gap: 8px; padding: 4px 10px 4px 5px; } .trump { width: 28px; height: 34px; } .trump .suit { font-size: 21px; } .lines, .lines strong { font-size: 13px; line-height: 1.2; }
+  .last { top: calc(66px + var(--sat)); }
+  .seat { min-height: 26px; padding: 1px 9px; gap: 6px; font-size: 13px; } .seat::after { inset: -9px; } .seat .score b { font-size: 15px; } .seat small { font-size: 12px; }
+  .seat .mini, .mine .mini { width: 21px; height: 29px; margin-left: -5px; border-radius: 3px; } .seat .mini b, .seat .mini i, .mine .mini b, .mine .mini i { font-size: 13px; }
+  .dealer { width: 16px; height: 16px; font-size: 10px; }
+  .mine { min-height: 30px; padding: 2px 11px; font-size: 14px; } .hud:has(.panel.bids.open) .mine { display: none; }
+  .tool { height: 44px; font-size: 11px; background: #140e09a8; box-shadow: none; } .tool .icon { width: 18px; height: 18px; }
+  .panel .ask, .panel.slim p { font-size: 15px; } .panel.slim p { padding: 4px 13px; } .panel .sub { font-size: 13px; } .panel.bids .talk { padding: 4px 13px 5px; } .panel.bids .talk p { padding: 0; }
+}
 /* ———————————————————————————— Téléphone couché */
 @media (max-height: 520px) {
   .menu { gap: 14px; } .sun { display: none; } .menu h1 { font-size: 44px; } .tag { font-size: 16px; margin-top: 6px; }
   .big { min-height: 50px; font-size: 18px; } .menu nav { gap: 8px; }
   .setup > header { padding: 8px 18px 0; } .setup .scroll { padding: 6px 18px 10px; gap: 12px; } .setup footer { padding: 8px 18px 12px; }
   .setup footer button { font-size: 16px; } .who { display: flex; align-items: baseline; gap: 12px; } .who h2 { font-size: 26px; }
-  .status { padding: 5px 10px 5px 6px; gap: 9px; } .trump { width: 36px; height: 42px; } .trump .suit { font-size: 27px; } .lines { font-size: 13px; } .lines strong { font-size: 15px; }
-  .last, .tool { width: 54px; height: 46px; font-size: 12px; } .tools { gap: 6px; } .tool .icon { width: 19px; height: 19px; }
+  .tool { width: 50px; } .tools { gap: 6px; }
   .ribbon { font-size: 15px; padding: 5px 18px; }
   .panel:not(.slim) { padding: 7px 12px 9px; gap: 5px; max-width: calc(100vw - 2 * (76px + var(--sar))); }
   .talk { display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: 0 14px; }
-  .panel .ask { font-size: 16px; } .panel .sub { font-size: 13.5px; } .num { height: 44px; min-width: 44px; font-size: 18px; }
+  .num { height: 44px; min-width: 44px; font-size: 18px; }
+  /* Carte au front : la question se range à gauche, les jetons restent dégagés. */
+  .panel.bids.front { left: calc(12px + var(--sal)); right: auto; margin: 0; }
   /* Texte et boutons côte à côte : l'éventail reste lisible au-dessus. */
-  .panel.bids.open { grid-auto-flow: column; align-items: center; gap: 10px; max-width: calc(100vw - 236px); } .panel.bids .bidrow { flex-wrap: nowrap; } .panel.bids .primary { min-width: 150px; }
-  .panel.bids .talk { padding: 4px 14px; } .bidrow { gap: 9px; } .panel .primary, .panel .ghost { min-height: 44px; padding: 6px 16px; font-size: 16px; }
+  .panel.bids.open { grid-auto-flow: column; align-items: center; gap: 10px; max-width: calc(100vw - 150px); } .panel.bids .bidrow { flex-wrap: nowrap; } .panel.bids .primary { min-width: 150px; }
+  .bidrow { gap: 9px; } .panel .primary, .panel .ghost { min-height: 44px; padding: 6px 16px; font-size: 16px; }
   .board { padding: 12px 20px 14px; gap: 6px; } .grid th, .grid td { padding: 4px 8px; } .scores td { font-size: 15px; } .calc { font-size: 15px; }
   .podium { grid-template-columns: 1fr 1fr; } .podium li { padding: 5px 12px; } .podium .note { display: none; } .podium li { grid-template-columns: 28px 1fr 60px; }
   .final .sun { display: none; }
@@ -263,10 +278,10 @@ select { font: inherit; color: inherit; background: #2b1d10; border: 1px solid v
   .setup footer { padding: 10px 16px 16px; } .setup .scroll, .setup > header { padding-inline: 18px; } .setup footer button { font-size: 16px; padding-inline: 8px; }
   @keyframes rise-in { from { transform: translateY(30px); opacity: 0; } }
   .corner { flex-direction: column; }
-  .ribbon { top: calc(84px + var(--sat)); right: 62px; left: 8px; max-width: calc(100vw - 70px); font-size: 16px; }
-  .tools { grid-auto-flow: column; left: 10px; right: 10px; justify-content: space-between; grid-auto-columns: 1fr; } .tool { width: auto; height: 50px; }
-  .mine { left: 50%; transform: translateX(-50%); bottom: calc(70px + var(--sab)); white-space: nowrap; min-height: 34px; padding: 3px 14px; }
-  .panel { bottom: calc(114px + var(--sab)); width: calc(100vw - 20px); } .panel:not(.slim) { max-width: none; padding: 12px 14px 14px; } .panel.bids .talk { max-width: 100%; }
+  .ribbon { top: calc(62px + var(--sat)); right: 8px; left: 8px; max-width: calc(100vw - 16px); font-size: 14px; padding: 4px 20px; }
+  .tools { grid-auto-flow: column; left: 10px; right: 10px; justify-content: space-between; grid-auto-columns: 1fr; } .tool { width: auto; }
+  .mine { left: 50%; transform: translateX(-50%); bottom: calc(63px + var(--sab)); white-space: nowrap; }
+  .panel { bottom: calc(99px + var(--sab)); width: calc(100vw - 20px); } .panel.bids { bottom: calc(64px + var(--sab)); } .panel:not(.slim) { max-width: none; padding: 12px 14px 14px; } .panel.bids .talk { max-width: 100%; }
   .wheel { right: 12px; bottom: calc(130px + var(--sab)); }
   .board { padding: 18px 14px 18px; } .grid th, .grid td { padding: 8px 4px; }
   .podium li { grid-template-columns: 30px 1fr 62px; } .podium .note { grid-column: 2; grid-row: 2; font-size: 14px; } .podium .sum { grid-row: 1; grid-column: 3; }

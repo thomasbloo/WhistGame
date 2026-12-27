@@ -239,7 +239,7 @@ export class Game {
     this.hud.mode('table');
     this.hud.setRevealed(false);
     this.stage.rig.recenter();
-    this.hint('regard', this.touch ? 'Glisse le doigt pour tourner la tête et observer tes voisins.' : 'Glisse la souris pour tourner la tête et observer tes voisins.', 5);
+    this.hint('regard', 'Glisse pour regarder autour de toi', 5);
     await this.match.start(config, opts);
   }
 
@@ -272,13 +272,14 @@ export class Game {
   // ————————————————————————————————————————————— Accès directs de développement
 
   /**
-   * ?essai=front | main17 | enchere | N (taille de donne). Options : joueurs, donneur, graine, niveau.
+   * ?essai=front | main17 | enchere | N (taille de donne). Options : joueurs, donneur, graine, niveau, avatar, tenue.
    */
   private async devStart(q: URLSearchParams): Promise<void> {
     const kind = q.get('essai') ?? 'front';
     const players = Number(q.get('joueurs')) || (kind === 'main17' ? 3 : 4);
     const size = kind === 'main17' ? 17 : kind === 'enchere' ? 13 : kind === 'front' ? 1 : Math.max(1, Math.min(maxHandSize(players), Number(kind) || 1));
-    this.setup = { ...this.setup, players, level: (q.get('niveau') as store.Setup['level']) || this.setup.level, maxHand: size };
+    const avatar = q.get('avatar') ?? this.setup.avatar, outfit = Number(q.get('tenue') ?? this.setup.outfit);
+    this.setup = { ...this.setup, avatar, outfit, players, level: (q.get('niveau') as store.Setup['level']) || this.setup.level, maxHand: size };
     this.draw();
     await this.install();
     this.stage.seatLocal();
@@ -312,9 +313,9 @@ export class Game {
           this.select(v.legal.cards[0]!);
           this.preselected = true;
         }
-        this.hint('jouer', 'Touche une carte pour la choisir, puis touche-la encore ou valide.', 4.5);
+        this.hint('jouer', 'Touche une carte, puis touche-la encore', 4.5);
       }
-      if (v.legal.type === 'playBlind') this.hint('poser', 'Tu ne connais pas ta carte : pose-la pour la découvrir.', 4);
+      if (v.legal.type === 'playBlind') this.hint('poser', 'Pose ta carte pour la découvrir', 4);
     }
   }
 
@@ -327,16 +328,16 @@ export class Game {
         this.select(null);
         this.unzoom();
         this.stage.rig.stance = 'neutral';
-        this.hud.say(`${did(e.dealer, 'distribues', 'distribue')} ${plural(e.size, 'carte')} à chacun.`, 2.6);
+        this.hud.say(`${did(e.dealer, 'distribues', 'distribue')} ${plural(e.size, 'carte')}`, 2.6);
         break;
       case 'turnUp':
         this.hud.setRevealed(true);
-        this.hud.say(['Atout ', suitMark(suitOf(e.card)), ` ${SUIT_NAME[suitOf(e.card)]}, le ${cardName(e.card)} est retourné.`], 2.6);
-        if (v.blind) this.hint('front', 'Chacun porte sa carte au front. Touche un joueur pour la voir de près. La tienne reste secrète !', 6);
+        this.hud.say(['Atout ', suitMark(suitOf(e.card)), ` ${SUIT_NAME[suitOf(e.card)]}`], 2.6);
+        if (v.blind) this.hint('front', 'Regarde les cartes des autres. La tienne reste secrète !', 6);
         break;
       case 'auctionStarted':
         this.hud.setRevealed(true);
-        this.hud.say('Tout le paquet est distribué : l’atout se joue aux enchères.', 3.2);
+        this.hud.say('Paquet épuisé : enchère pour l’atout', 3.2);
         break;
       case 'auctionProposed':
         this.hud.say([`${did(e.seat, 'proposes', 'propose')} ${e.proposal.count} `, suitMark(e.proposal.suit)], 2);
@@ -345,14 +346,13 @@ export class Game {
         this.hud.say(did(e.seat, 'passes.', 'passe.'), 1.6);
         break;
       case 'auctionWon':
-        this.hud.say([`${did(e.seat, 'remportes', 'remporte')} l’enchère : ${e.proposal.count} `, suitMark(e.proposal.suit), '. Atout ', SUIT_NAME[e.proposal.suit], '.'], 3.4);
+        this.hud.say([`${did(e.seat, 'remportes', 'remporte')} l’enchère : ${e.proposal.count} `, suitMark(e.proposal.suit)], 3.4);
         break;
       case 'bidPlaced':
         this.hud.say(`${did(e.seat, 'annonces', 'annonce')} ${e.value}.`, 1.7);
         break;
       case 'biddingClosed': {
-        const d = e.total - v.size;
-        this.hud.say(`${plural(e.total, 'pli annoncé', 'plis annoncés')} pour ${v.size} : ${d > 0 ? 'ça va se disputer' : 'personne n’en veut'}. ${did(e.leader, 'entames', 'entame')}.`, 2.8);
+        this.hud.say(`${plural(e.total, 'pli annoncé', 'plis annoncés')} pour ${v.size}. ${did(e.leader, 'entames', 'entame')}.`, 2.8);
         break;
       }
       case 'cardPlayed':
@@ -520,6 +520,9 @@ export class Game {
   pause(): void {
     if (document.querySelector('dialog[open]')) return;
     pauseDialog({
+      muted: this.settings.muted, fast: this.settings.fast,
+      sound: () => this.applySettings({ ...this.settings, muted: !this.settings.muted }),
+      speed: () => this.applySettings({ ...this.settings, fast: !this.settings.fast }),
       rules: rulesDialog, settings: () => this.openSettings(), notebook: this.view ? () => this.notebook() : null,
       quit: () => void this.leave(),
     });

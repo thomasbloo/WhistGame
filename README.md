@@ -59,7 +59,7 @@ Ces adresses installent directement à table, sans passer par le menu :
 - `?essai=enchere` : paquet épuisé, enchère à 13 cartes
 - `?essai=7` : donne de 7 cartes
 
-Options à ajouter : `&joueurs=5`, `&donneur=0..5`, `&graine=42`, `&niveau=difficile`.
+Options à ajouter : `&joueurs=5`, `&donneur=0..5`, `&graine=42`, `&niveau=difficile`, `&avatar=bruno`, `&tenue=0..3`.
 
 ## Organisation du code
 

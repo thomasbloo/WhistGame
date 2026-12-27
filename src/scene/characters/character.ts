@@ -216,6 +216,10 @@ export class Character {
   set ambient(v: number) {
     (this.model.material.userData.ambient as { value: number }).value = v;
   }
+  /** Vue subjective : ne garder que les avant-bras et les mains. */
+  set armsOnly(on: boolean) {
+    (this.model.material.userData.armsOnly as { value: number }).value = on ? 1 : 0;
+  }
   set castShadow(on: boolean) {
     this.model.mesh.castShadow = on;
   }

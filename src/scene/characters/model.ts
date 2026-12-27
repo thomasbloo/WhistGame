@@ -175,7 +175,11 @@ function characterMaterial(member: CastMember, outfit: number, face: FaceAnchors
     uArm: { value: new Vector2(build.shoulder[0], build.shoulder[1]) },
     /** Lumière chaude des appliques, pour qui se tient loin du lustre. */
     uAmbient: { value: 0 },
+    /** 1 : seuls les avant-bras et les mains sont dessinés (vue subjective, corps relevé). */
+    uArmsOnly: { value: 0 },
+    uElbow: { value: build.upper },
   };
+  m.userData.armsOnly = uniforms.uArmsOnly;
   m.userData.ambient = uniforms.uAmbient;
   m.onBeforeCompile = (s: WebGLProgramParametersWithUniforms) => {
     Object.assign(s.uniforms, uniforms);
@@ -188,7 +192,7 @@ function characterMaterial(member: CastMember, outfit: number, face: FaceAnchors
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>
         varying vec4 vCol; varying vec4 vMat; varying vec2 vTint; varying vec3 vRest;
-        uniform vec4 uEye; uniform vec3 uIris; uniform vec3 uPrint; uniform vec3 uSkin; uniform float uFreckle; uniform float uAmbient; uniform vec2 uArm;
+        uniform vec4 uEye; uniform vec3 uIris; uniform vec3 uPrint; uniform vec3 uSkin; uniform float uFreckle; uniform float uAmbient; uniform float uArmsOnly; uniform float uElbow; uniform vec2 uArm;
         // Coordonnées du tissu en mètres : autour du buste, ou le long des manches.
         vec2 clothUv(vec3 p){
           float u = (abs(p.x) - uArm.x) * 0.643 - (p.y - uArm.y) * 0.766;
@@ -202,6 +206,7 @@ function characterMaterial(member: CastMember, outfit: number, face: FaceAnchors
                      mix(mix(chHash(i+vec3(0,0,1)),chHash(i+vec3(1,0,1)),f.x),mix(chHash(i+vec3(0,1,1)),chHash(i+vec3(1,1,1)),f.x),f.y),f.z); }
         float gRim; float gAo;`)
       .replace('#include <color_fragment>', `
+        if (uArmsOnly > 0.5 && (abs(vRest.x) < uArm.x || (abs(vRest.x) - uArm.x) * 0.643 - (vRest.y - uArm.y) * 0.766 < uElbow * 0.9)) discard;
         vec3 base = pow(vCol.rgb, vec3(2.2));
         int pat = int(vMat.w + 0.5);
         float rough = vMat.x / 255.0; float metal = vMat.y / 255.0; gRim = vMat.z / 255.0;
@@ -322,6 +327,6 @@ function characterMaterial(member: CastMember, outfit: number, face: FaceAnchors
         if (pat == 1) outgoingLight += vec3(0.10, 0.022, 0.010) * diffuseColor.r * (reflectedLight.directDiffuse.r + reflectedLight.indirectDiffuse.r) * (0.5 + fr) * 2.2;
         #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => 'whist-character-3';
+  m.customProgramCacheKey = () => 'whist-character-4';
   return m;
 }

@@ -83,6 +83,8 @@ export class Hud {
     append(this.corner, [corner('sound', 'Son', on.toggleSound), corner('fast', 'Vitesse rapide', on.toggleSpeed), corner('book', 'Carnet de jeu', on.notebook), corner('menu', 'Menu', on.menu)]);
     this.toolButtons.book!.classList.add('needs-table');
     this.toolButtons.fast!.classList.add('needs-table');
+    // Petit écran : ces trois réglages passent dans le menu Pause.
+    for (const i of ['sound', 'fast', 'book'] as const) this.toolButtons[i]!.classList.add('roomy');
     const tool = (i: Icon, label: string, key: string, f: () => void) => {
       const b = h('button.tool', { title: `${label} (${key})`, onclick: () => { on.ui(); f(); } }, icon(i), h('span', null, label));
       this.toolButtons[i] = b;
@@ -130,7 +132,7 @@ export class Hud {
     if (this.walk.dataset.key === key) return;
     this.walk.dataset.key = key;
     fill(this.walk,
-      h('p', null, canSit ? 'Ta place t’attend.' : touch ? 'Pouce gauche pour marcher, glisse à droite pour regarder. Rejoins la chaise libre.' : 'ZQSD ou flèches pour marcher, glisse la souris pour regarder. Rejoins la chaise libre.'),
+      h('p', null, canSit ? 'Ta place t’attend.' : touch ? 'Pouce gauche pour marcher, droit pour regarder' : 'ZQSD ou flèches pour marcher, souris pour regarder'),
       canSit && h('button.primary', { onclick: () => this.on.sit() }, icon('chair'), touch ? 'S’asseoir' : 'S’asseoir (E)'));
   }
 
@@ -197,8 +199,7 @@ export class Hud {
       h('div.trump', { title: showTrump ? `Atout ${SUIT_NAME[v.trump!]}` : 'Atout à venir' }, showTrump ? suitMark(v.trump!) : h('span.suit.none', null, '·')),
       h('div.lines', null,
         h('strong', null, `Donne ${v.dealIndex + 1}/${v.sequence.length} `, h('span.dir', { title: top ? 'Sommet' : up ? 'Les mains grandissent' : 'Les mains diminuent' }, dir)),
-        h('span', null, `${plural(v.size, 'carte')} · ${showTrump ? `atout ${SUIT_NAME[v.trump!]}` : v.auction ? 'atout aux enchères' : 'atout à venir'}`),
-        h('span', null, v.phase === 'playing' ? `Pli ${trick} sur ${v.size}` : v.phase === 'auction' ? 'Enchères' : v.phase === 'bidding' ? 'Annonces' : 'Donne terminée')),
+        h('span', null, v.phase === 'playing' ? `Pli ${trick} sur ${v.size}` : v.phase === 'dealEnd' || v.phase === 'matchEnd' ? 'Terminée' : plural(v.size, 'carte'))),
       v.tricks.length > 0 && h('button.round.small', { 'aria-label': 'Revoir le dernier pli', title: 'Dernier pli', onclick: () => this.toggleLast() }, icon('trick')));
     if (!this.last.hidden) this.fillLast(v);
   }
@@ -230,13 +231,13 @@ export class Hud {
     const last = v.auction?.entries.filter((e) => e.seat === i).at(-1);
     const auctioning = v.phase === 'auction';
     const text = auctioning ? (last ? (last.proposal ? [`${last.proposal.count} `, suitMark(last.proposal.suit)] : 'passe') : '…')
-      : bid === null ? '…' : i === 0 ? bidText(won, bid) : [h('b', null, won), h('small', null, ` / ${bid}`)];
+      : bid === null ? '…' : [h('b', null, won), h('small', null, ` / ${bid}`)];
     // Carte au front : ce que voit le joueur, avec son propriétaire. La sienne n'est qu'un dos.
     const front = v.blind && this.revealed && v.phase !== 'dealEnd' && v.phase !== 'matchEnd';
     const shown = v.trick.find((t) => t.seat === i)?.card ?? (front ? v.hands[i]?.[0] : null) ?? null;
     const played = v.trick.some((t) => t.seat === i);
     fill(el, (front || played) && miniCard(shown), v.dealer === i && h('span.dealer', { title: 'Donneur' }, 'D'), h('span.name', null, name), h('span.score', null, text));
-    if (i > 0) el.setAttribute('aria-label', `${name}, ${bidText(won, bid)}${shown !== null ? `, ${played ? 'a joué' : 'carte au front'} ${cardName(shown)}` : ''}${v.dealer === i ? ', donneur' : ''}${active ? ', à son tour' : ''}`);
+    el.setAttribute('aria-label', `${name}, ${bidText(won, bid)}${shown !== null ? `, ${played ? 'a joué' : 'carte au front'} ${cardName(shown)}` : ''}${v.dealer === i ? ', donneur' : ''}${active ? ', à son tour' : ''}`);
   }
 
   private open(kind: string, ...children: Parameters<typeof fill>[1][]): void {
@@ -259,13 +260,13 @@ export class Hud {
       case 'auction':
         return this.auctionPanel(v, legal.min, legal.max, legal.canPass);
       case 'playBlind':
-        return this.open('slim', h('p', null, 'À toi. Tu découvriras ta carte en la posant.'), h('button.primary', { onclick: () => this.on.act({ type: 'playBlind', seat: 0 }) }, 'Poser ma carte'));
+        return this.open('slim', h('button.primary', { onclick: () => this.on.act({ type: 'playBlind', seat: 0 }) }, 'Poser ma carte'));
       case 'play': {
         const c = this.selected;
         const led = v.trick[0] ? suitOf(v.trick[0].card) : null;
         const must = led !== null && legal.cards.every((x) => suitOf(x) === led);
         if (c === null) {
-          return this.open('slim ask', h('p', null, led === null ? 'À toi d’entamer. Choisis une carte.' : must ? ['Fournis du ', suitMark(led), ` ${SUIT_NAME[led]}.`] : `Tu n’as pas de ${SUIT_NAME[led]} : joue ce que tu veux.`));
+          return this.open('slim ask', h('p', null, led === null ? 'À toi d’entamer' : must ? ['Fournis du ', suitMark(led), ` ${SUIT_NAME[led]}`] : `Pas de ${SUIT_NAME[led]} : carte libre`));
         }
         if (!legal.cards.includes(c)) return this.open('slim ask', h('p.warn', null, `Tu dois fournir du ${SUIT_NAME[led!]}.`));
         return this.open('slim', h('button.primary', { onclick: () => this.on.act({ type: 'play', seat: 0, card: c }) }, 'Jouer ', h('span.lbl', null, cardLabel(c))));
@@ -358,10 +359,10 @@ export class Hud {
     const draw = () => {
       const n = this.picked[0] ? Number(this.picked[0].slice(1)) : null;
       this.onConfirm = n === null ? null : () => this.on.act({ type: 'bid', seat: 0, value: n });
-      this.open('slim bids',
-        h('div.talk', null,
-          h('p.ask', null, v.blind ? 'Regarde les cartes des autres. Penses-tu gagner le pli ?' : `Combien de plis sur ${v.size} ?`),
-          h('p.sub', null, why ? h('span.why', null, why) : placed.length ? `Déjà ${plural(sum, 'pli annoncé', 'plis annoncés')} pour ${v.size}.` : 'Tu parles en premier. Prends un jeton.')),
+      this.open(v.blind ? 'slim bids front' : 'slim bids',
+        n === null && h('div.talk', null,
+          h('p.ask', null, v.blind ? 'Penses-tu gagner le pli ?' : 'Combien de plis ?'),
+          (why || placed.length > 0) && h('p.sub', null, why ? h('span.why', null, `${forbidden} interdit : total de ${v.size}`) : `${sum} annoncé${sum > 1 ? 's' : ''} pour ${v.size}`)),
         n !== null && h('button.primary', { onclick: () => this.confirmChip() }, `Confirmer ${n}`));
     };
     draw();
@@ -388,8 +389,7 @@ export class Hud {
       const suit = Number(this.picked[0]!.slice(1)) as Suit, count = Number(this.picked[1]!.slice(1));
       this.onConfirm = () => this.on.act({ type: 'auction', seat: 0, proposal: { count, suit } });
       this.open('slim bids',
-        h('div.talk', null, h('p.ask', null, 'Choisir l’atout'), h('p.sub', null, best ? ['Meilleur contrat : ', h('b', null, `${best.count} `, suitMark(best.suit)), ` par ${v.players[best.seat]!.name}. Minimum ${min}.`]
-          : `Tu ouvres : une couleur et un nombre de 0 à ${max}.`)),
+        h('div.talk', null, h('p.ask', null, 'Choisir l’atout'), h('p.sub', null, best ? ['À battre : ', h('b', null, `${best.count} `, suitMark(best.suit)), ` · minimum ${min}`] : `Tu ouvres, de 0 à ${max}`)),
         h('div.bidrow', null, h('button.primary', { onclick: () => this.confirmChip() }, `Proposer ${count} `, h('span.lbl', null, SUIT_SYMBOL[suit])),
           canPass && h('button.ghost', { onclick: () => this.on.act({ type: 'auction', seat: 0, proposal: null }) }, 'Passer')));
     };
