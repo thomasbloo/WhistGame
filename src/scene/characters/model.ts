@@ -155,7 +155,7 @@ export async function buildModel(id: string, outfit: number): Promise<BuiltModel
     lg.setIndex(g.index);
     lg.setDrawRange(data.opaque, data.index.length - data.opaque);
     lg.boundingSphere = g.boundingSphere;
-    const glass = new SkinnedMesh(lg, new MeshPhysicalMaterial({ color: 0x9a5208, transparent: true, opacity: 0.66, roughness: 0.16, metalness: 0, side: FrontSide, depthWrite: false, envMapIntensity: 0.8, flatShading: true }));
+    const glass = new SkinnedMesh(lg, new MeshPhysicalMaterial({ color: 0x9a5208, transparent: true, opacity: 0.6, roughness: 0.34, specularIntensity: 0.3, metalness: 0, side: FrontSide, depthWrite: false, envMapIntensity: 0.8, flatShading: true }));
     glass.bind(mesh.skeleton, new Matrix4());
     glass.frustumCulled = false;
     mesh.add(glass);

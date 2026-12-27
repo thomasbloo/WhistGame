@@ -185,7 +185,11 @@ export class Game {
     // Les cinq vedettes d'abord ; Armand complète une table de six.
     const extra = CAST.filter((c) => !PLAYABLE.includes(c));
     const pool = [...shuffle(PLAYABLE.filter((c) => c.id !== s.avatar)), ...extra].slice(0, s.players - 1);
-    this.cast = [{ id: s.avatar, outfit: s.outfit }, ...shuffle(pool).map(dress)];
+    const order = shuffle(pool);
+    // Bruno dépasse tout le monde d'une tête : en face, son visage reste entier à l'image.
+    const giant = order.findIndex((c) => c.id === 'bruno'), middle = Math.floor(order.length / 2);
+    if (giant >= 0 && order.length > 2) [order[giant], order[middle]] = [order[middle]!, order[giant]!];
+    this.cast = [{ id: s.avatar, outfit: s.outfit }, ...order.map(dress)];
     this.felt = s.felt;
   }
 
@@ -588,9 +592,8 @@ export class Game {
       if (a.local) continue;
       const p = a.tablePoint(0.58, 0, TABLE.height);
       const s = this.stage.toScreen(p);
-      // Sous le compteur mécanique, jamais devant ses chiffres ; au-dessus quand la place manque.
-      if (h0 < 520) s.y = this.stage.toScreen(a.tablePoint(0.735, 0, TABLE.height + 0.10)).y - 17;
-      else s.y = Math.max(s.y, this.stage.toScreen(a.tablePoint(0.70, 0, TABLE.height)).y + 21);
+      // Au-dessus du compteur mécanique : ni ses chiffres ni les cartes du pli ne sont couverts.
+      s.y = this.stage.toScreen(a.tablePoint(0.735, 0, TABLE.height + 0.10)).y - 17;
       const d = p.sub(rig.camera.position);
       const off = angleDelta(heading, Math.atan2(-d.x, -d.z));
       const pad = 58;
