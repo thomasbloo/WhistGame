@@ -4,7 +4,9 @@ import { SUIT_NAME } from '../engine/cards';
 import { winnersOf } from '../engine/game';
 import { HOUSE_RULES, maxHandSize, roundSequence, type BotLevel, type ForeheadMode, type RoundMode } from '../engine/rules';
 import type { SeatView } from '../engine/view';
-import { CAST } from '../scene/characters/cast';
+import { COLLECTIONS, PLAYABLE, type CastMember } from '../scene/characters/cast';
+import type { Emote } from '../scene/characters/character';
+import { emotesOf } from './hud';
 import { append, fill, h, icon, miniCard, minus, plural, signed, suitMark } from './dom';
 
 const sun = (): HTMLElement => {
@@ -41,6 +43,7 @@ export interface SetupActions {
   sit(): void;
   back(): void;
   ui(): void;
+  emote(e: Emote): void;
 }
 const LEVELS: { id: BotLevel; name: string; text: string }[] = [
   { id: 'facile', name: 'Facile', text: 'Ils annoncent au flair et se trompent.' },
@@ -51,6 +54,8 @@ const MODES: { id: RoundMode; name: string }[] = [{ id: 'montee', name: 'Montée
 const FRONTS: { id: ForeheadMode; name: string }[] = [
   { id: 'toujours', name: 'Chaque donne à 1' }, { id: 'premiere', name: 'Première donne uniquement' }, { id: 'desactivee', name: 'Désactivée' },
 ];
+
+const dot = (c: CastMember, i: number): HTMLElement => h('span.dot.large', { style: `--a:${c.outfits[i]!.swatch[0]};--b:${c.outfits[i]!.swatch[1]}` });
 
 export function sequenceText(max: number, mode: RoundMode): string {
   const seq = roundSequence(max, mode);
@@ -78,20 +83,23 @@ export function setupScreen(initial: Setup, on: SetupActions): HTMLElement {
     const limit = maxHandSize(s.players);
     const max = Math.min(limit, s.maxHand ?? limit);
     const seq = roundSequence(max, s.mode);
-    const who = CAST.find((c) => c.id === s.avatar) ?? CAST[0]!;
+    const who = PLAYABLE.find((c) => c.id === s.avatar) ?? PLAYABLE[0]!;
     const auctions = seq.filter((n) => n * s.players === 52).length;
     fill(root,
       h('header', null, h('button.round', { 'aria-label': 'Retour', onclick: on.back }, icon('close')),
-        h('div.tabs', { role: 'tablist' }, ([['moi', 'Ta tenue'], ['partie', 'La table']] as const).map(([id, name]) =>
+        h('div.tabs', { role: 'tablist' }, ([['moi', 'Ton personnage'], ['partie', 'La table']] as const).map(([id, name]) =>
           h('button', { role: 'tab', 'aria-selected': String(tab === id), onclick: () => { tab = id; on.ui(); draw(); } }, name)))),
       h('div.scroll', null, tab === 'moi' ? [
-        h('div.who', null, h('h2', null, who.name), h('p', null, who.title)),
-        h('fieldset', null, h('legend', null, 'Personnage'), h('div.people', { role: 'radiogroup', 'aria-label': 'Personnage' }, CAST.map((c) =>
-          h('button.person', { role: 'radio', 'aria-checked': String(c.id === s.avatar), onclick: () => change({ avatar: c.id, outfit: c.id === s.avatar ? s.outfit : 0 }, 'avatar') },
-            h('span.dot', { style: `--a:${c.outfits[0]!.swatch[0]};--b:${c.outfits[0]!.swatch[1]}` }), c.name)))),
-        h('fieldset', null, h('legend', null, 'Tenue'), h('div.people', { role: 'radiogroup', 'aria-label': 'Tenue' }, who.outfits.map((o, i) =>
+        h('div.who', null, h('h2', null, who.name), h('p.epithet', null, who.title), h('p.blurb', null, who.blurb)),
+        h('fieldset', null, h('legend.sr', null, 'Personnage'), h('div.faces', { role: 'radiogroup', 'aria-label': 'Personnage' }, PLAYABLE.map((c) =>
+          h('button.person', { role: 'radio', 'aria-checked': String(c.id === s.avatar), onclick: () => change({ avatar: c.id, outfit: c.id === s.avatar ? s.outfit : c.outfit }, 'avatar') },
+            dot(c, c.outfit), c.name)))),
+        h('fieldset', null, h('legend', null, 'Tenue'), h('div.wardrobe', { role: 'radiogroup', 'aria-label': 'Tenue' }, who.outfits.map((o, i) =>
           h('button.person', { role: 'radio', 'aria-checked': String(i === s.outfit), onclick: () => change({ outfit: i }, 'avatar') },
-            h('span.dot.large', { style: `--a:${o.swatch[0]};--b:${o.swatch[1]}` }), o.name)))),
+            dot(who, i), h('span', null, o.name, h('small', null, COLLECTIONS[i])))))),
+        h('fieldset', null, h('legend', null, 'Essayer un geste'), h('div.gestures', null, [...emotesOf(who)].reverse().map((e) =>
+          h('button.gesture', { title: e.label, 'aria-label': e.label, onclick: () => on.emote(e.kind) }, h('span', { 'aria-hidden': 'true' }, e.glyph))))),
+        h('p.note', null, 'Glisse sur le personnage pour le faire tourner.'),
       ] : [
         h('fieldset', null, h('legend', null, 'Tapis'), h('div.people', { role: 'radiogroup', 'aria-label': 'Tapis' }, FELTS.map((f) =>
           h('button.person', { role: 'radio', 'aria-checked': String(f.id === s.felt), onclick: () => change({ felt: f.id }, 'felt') },
@@ -141,6 +149,7 @@ export function rulesDialog(): void {
     h('p', null, '52 cartes, de 2 (la plus faible) à valet, dame, roi et as (la plus forte). La carte retournée au centre donne l’', h('b', null, 'atout'), ' : cette couleur bat toutes les autres.'),
     h('h3', null, 'Annoncer'),
     h('p', null, 'Le voisin de gauche du donneur parle en premier. Le dernier à parler n’a pas le droit de faire tomber le total des annonces sur le nombre de cartes : il y a toujours au moins un perdant.'),
+    h('p', null, 'Ton annonce se fait avec les jetons numérotés posés sur le tapis. Devant chaque joueur, un compteur montre les plis faits et les plis annoncés : vert quand le compte est bon, rouge quand il est dépassé.'),
     h('h3', null, 'Jouer un pli'),
     h('ul', null,
       h('li', null, 'La première carte fixe la couleur demandée. Il faut la fournir si tu en as.'),
@@ -156,7 +165,7 @@ export function rulesDialog(): void {
       h('tbody', null, row(0, 0, '+5'), row(1, 1, '+5'), row(2, 2, '+10'), row(3, 3, '+15'), row(3, 4, '−5'), row(3, 1, '−10'), row(0, 2, '−10'), row(8, 8, '+40'))),
     h('h3', null, 'Les commandes'),
     h('p', null, 'Glisse pour tourner la tête. Touche une carte pour la choisir, touche-la encore ou valide pour la jouer. Touche un joueur pour le regarder de près.'),
-    h('p', null, 'Au clavier : F ta main, T la table, C recentrer, G les émotes, flèches et Entrée pour choisir et jouer, J le carnet, Échap le menu.'),
+    h('p', null, 'Au clavier : F ta main, T la table, C recentrer, G les émotes, J le carnet, Échap le menu. Les flèches choisissent une carte ou un jeton, Entrée valide.'),
     h('p.note', null, `De ${HOUSE_RULES.minPlayers} à ${HOUSE_RULES.maxPlayers} joueurs, chacun pour soi, sans argent.`))]);
 }
 
@@ -166,19 +175,24 @@ export function settingsDialog(s: Settings, on: (s: Settings) => void, extra: { 
     Object.assign(cur, p);
     on({ ...cur });
   };
-  const slider = (label: string, key: 'effects' | 'music') => h('label.line', null, h('span', null, label),
+  const slider = (label: string, key: 'effects' | 'voices' | 'ambience' | 'music') => h('label.line', null, h('span', null, label),
     h('input', { type: 'range', min: '0', max: '1', step: '0.05', value: String(cur[key]), oninput: (e: Event) => set({ [key]: Number((e.target as HTMLInputElement).value) }) }));
-  const toggle = (label: string, note: string, key: 'muted' | 'fast' | 'motion' | 'hints') => h('label.line', null, h('span', null, label, h('small', null, note)),
+  const toggle = (label: string, note: string, key: 'muted' | 'fast' | 'motion' | 'hints' | 'shadows' | 'bloom') => h('label.line', null, h('span', null, label, h('small', null, note)),
     h('input.switch', { type: 'checkbox', role: 'switch', checked: cur[key], onchange: (e: Event) => set({ [key]: (e.target as HTMLInputElement).checked }) }));
   const quality = h('select', { 'aria-label': 'Qualité d’image', onchange: (e: Event) => set({ quality: (e.target as HTMLSelectElement).value as Settings['quality'] }) },
-    ([['auto', 'Automatique'], ['basse', 'Économe'], ['moyenne', 'Équilibrée'], ['haute', 'Élevée']] as const).map(([v, n]) => h('option', { value: v, selected: v === cur.quality }, n)));
+    ([['auto', 'Automatique'], ['basse', 'Basse'], ['moyenne', 'Moyenne'], ['haute', 'Haute']] as const).map(([v, n]) => h('option', { value: v, selected: v === cur.quality }, n)));
   openDialog('Réglages', [
-    slider('Bruits de table', 'effects'), slider('Musique et ambiance', 'music'),
+    h('h3', null, 'Son'),
+    slider('Cartes, jetons et chaises', 'effects'), slider('Voix et gestes', 'voices'), slider('Ambiance de la salle', 'ambience'), slider('Musique de jazz', 'music'),
     toggle('Mode silencieux', 'Coupe tout le son', 'muted'),
+    h('h3', null, 'Jeu'),
     toggle('Vitesse rapide', 'Distribution et plis accélérés', 'fast'),
     toggle('Mouvements de caméra', 'Respiration et légers balancements', 'motion'),
     toggle('Conseils de première partie', 'Explications au fil du jeu', 'hints'),
+    h('h3', null, 'Image'),
     h('label.line', null, h('span', null, 'Qualité d’image', h('small', null, 'Automatique s’adapte à ton appareil')), quality),
+    toggle('Ombres', 'Sous les cartes, les mains et les fauteuils', 'shadows'),
+    toggle('Halo des lampes', 'En qualité moyenne ou haute', 'bloom'),
     h('button.ghost', { onclick: (e: Event) => { extra.resetHelp(); (e.target as HTMLElement).textContent = 'Conseils réinitialisés'; } }, 'Revoir les conseils'),
   ]);
 }

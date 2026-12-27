@@ -68,7 +68,7 @@ export class CardSystem {
           vec3 tex = textureGrad(uAtlas, auv, dFdx(vCard) * CARD * 0.75, dFdy(vCard) * CARD * 0.75).rgb;
           if (vSide > 1.5) tex = vec3(0.90, 0.82, 0.66);
           // À plat sous la lampe, l'encre pâlirait : on compense l'exposition.
-          diffuseColor.rgb = pow(tex, vec3(mix(1.0, 1.35, vFlat))) * mix(0.92, 0.50, vFlat) * mix(1.0, 0.30, max(0.0, vState.y));`)
+          diffuseColor.rgb = pow(tex, vec3(mix(1.0, 1.35, vFlat))) * mix(1.12, 0.56, vFlat) * mix(1.0, 0.30, max(0.0, vState.y));`)
         .replace('#include <emissivemap_fragment>', `
           vec2 e = min(vCard, 1.0 - vCard) * vec2(${CARD_ASPECT.toFixed(4)}, 1.0);
           float rim = 1.0 - smoothstep(0.0, 0.075, min(e.x, e.y));

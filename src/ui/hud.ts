@@ -2,7 +2,9 @@ import { SUIT_NAME, SUITS, SUIT_SYMBOL, cardLabel, cardName, sortHand, suitOf, t
 import type { Action } from '../engine/game';
 import { trickWinner } from '../engine/rules';
 import type { SeatView } from '../engine/view';
+import type { CastMember } from '../scene/characters/cast';
 import type { Emote } from '../scene/characters/character';
+import type { RackItem } from '../scene/props';
 import { append, fill, h, icon, miniCard, plural, suitMark, type Icon } from './dom';
 
 export interface HudActions {
@@ -17,6 +19,9 @@ export interface HudActions {
   toggleSpeed(): void;
   toggleSound(): void;
   sit(): void;
+  /** Jetons à présenter sur le tapis, ou null pour les ranger. */
+  rack(groups: RackItem[][] | null): void;
+  pick(selected: string[], hovered: string | null): void;
   ui(): void;
 }
 
@@ -25,7 +30,12 @@ export const EMOTES: { kind: Emote; label: string; glyph: string }[] = [
   { kind: 'applaudir', label: 'Applaudir', glyph: '👏' },
   { kind: 'hausser', label: 'Hausser les épaules', glyph: '🤷' },
   { kind: 'pouce', label: 'Bien joué', glyph: '👍' },
+  { kind: 'rire', label: 'Rire', glyph: '😂' },
 ];
+const SIGNATURE_GLYPH: Partial<Record<Emote, string>> = { biceps: '💪', sourcil: '🤨', moustache: '🥸', clin: '😉', lunettes: '😎' };
+/** Gestes d'un personnage : ceux de tout le monde, puis le sien. */
+export const emotesOf = (m: CastMember | undefined): typeof EMOTES => (m?.signature
+  ? [...EMOTES, { kind: m.signature.emote, label: m.signature.label, glyph: SIGNATURE_GLYPH[m.signature.emote] ?? '✨' }] : EMOTES);
 export const EMOTE_COOLDOWN = 3.5;
 
 const bidText = (won: number, bid: number | null): string => (bid === null ? 'pas encore annoncé' : `${plural(won, 'pli')} sur ${bid} annoncé${bid > 1 ? 's' : ''}`);
@@ -40,6 +50,11 @@ export class Hud {
   private readonly mine = h('div.mine.plate');
   private readonly panel = h('div.panel');
   private readonly tools = h('div.tools');
+  private readonly chips = h('div.chips', { role: 'group' });
+  private chipButtons = new Map<string, HTMLButtonElement>();
+  private rackKey = '';
+  private picked: string[] = [];
+  private onConfirm: (() => void) | null = null;
   private readonly corner = h('div.corner');
   private readonly wheel = h('div.wheel', { role: 'menu', 'aria-label': 'Émotes' });
   private readonly handList = h('div.sr', { role: 'group', 'aria-label': 'Ta main' });
@@ -53,14 +68,11 @@ export class Hud {
   private revealed = true;
   private selected: Card | null = null;
   private ribbonTimer = 0;
-  private suit: Suit = 2;
-  private count = 0;
-  private auctionKey = '';
   private emoteReady = 0;
   private toolButtons: Partial<Record<Icon, HTMLElement>> = {};
 
   constructor(private readonly on: HudActions) {
-    append(this.root, [this.plates, this.status, this.corner, this.ribbon, this.mine, this.panel, this.tools, this.wheel, this.last, this.walk, this.joystick, this.handList]);
+    append(this.root, [this.plates, this.chips, this.status, this.corner, this.ribbon, this.mine, this.panel, this.tools, this.wheel, this.last, this.walk, this.joystick, this.handList]);
     this.wheel.hidden = this.last.hidden = true;
     const corner = (i: Icon, label: string, f: () => void) => {
       const b = h('button.round', { 'aria-label': label, title: label, onclick: () => { on.ui(); f(); } }, icon(i));
@@ -79,14 +91,21 @@ export class Hud {
       tool('hand', 'Main', 'F', () => on.stance('hand')), tool('table', 'Table', 'T', () => on.stance('table')),
       tool('center', 'Centrer', 'C', on.recenter), tool('smile', 'Émotes', 'G', () => this.toggleWheel()),
     ]);
-    EMOTES.forEach((e, i) => {
-      const a = -Math.PI / 2 + (i / EMOTES.length) * Math.PI * 2;
+    this.setEmotes(undefined);
+    this.mode('off');
+  }
+
+  /** Compose la roue d'émotes du personnage incarné. */
+  setEmotes(who: CastMember | undefined): void {
+    const list = emotesOf(who);
+    fill(this.wheel);
+    list.forEach((e, i) => {
+      const a = -Math.PI / 2 + (i / list.length) * Math.PI * 2;
       this.wheel.appendChild(h('button.emote', {
         role: 'menuitem', style: `--x:${Math.cos(a).toFixed(3)};--y:${Math.sin(a).toFixed(3)}`, onclick: () => this.fireEmote(e.kind),
       }, h('span.glyph', { 'aria-hidden': 'true' }, e.glyph), h('span', null, e.label)));
     });
     this.wheel.appendChild(h('button.hub', { 'aria-label': 'Fermer', onclick: () => this.toggleWheel(false) }, icon('close')));
-    this.mode('off');
   }
 
   mode(m: 'off' | 'walk' | 'table'): void {
@@ -99,6 +118,7 @@ export class Hud {
       fill(this.panel);
       this.panel.className = 'panel';
       fill(this.handList);
+      this.setRack(null);
     }
   }
 
@@ -199,6 +219,7 @@ export class Hud {
     el.classList.toggle('active', active);
     el.classList.toggle('ok', bid !== null && bid === won && v.phase !== 'bidding' && v.phase !== 'auction');
     el.classList.toggle('over', bid !== null && won > bid);
+    el.classList.toggle('talks', v.phase === 'auction');
     const last = v.auction?.entries.filter((e) => e.seat === i).at(-1);
     const auctioning = v.phase === 'auction';
     const text = auctioning ? (last ? (last.proposal ? [`${last.proposal.count} `, suitMark(last.proposal.suit)] : 'passe') : '…')
@@ -224,6 +245,7 @@ export class Hud {
     const v = this.view;
     if (!v) return;
     const legal = this.settled ? v.legal : { type: 'none' as const };
+    if (legal.type !== 'bid' && legal.type !== 'auction') this.setRack(null);
     switch (legal.type) {
       case 'bid':
         return this.bidPanel(v, legal.forbidden);
@@ -246,46 +268,120 @@ export class Hud {
     }
   }
 
+  // ————————————————————————————————————————————— Jetons d'annonce
+
+  /**
+   * Installe un bouton transparent par jeton 3D. `refused` explique pourquoi un jeton est barré.
+   * Un même `key` conserve la sélection quand l'affichage est rafraîchi.
+   */
+  private setRack(rack: { key: string; label: string; groups: RackItem[][]; names: (i: RackItem) => string; refused: (i: RackItem) => string; pick: (i: RackItem) => void } | null): void {
+    if (!rack) {
+      if (!this.rackKey) return;
+      this.rackKey = '';
+      this.picked = [];
+      this.onConfirm = null;
+      this.chipButtons.clear();
+      fill(this.chips);
+      this.on.rack(null);
+      return;
+    }
+    if (rack.key === this.rackKey) return;
+    this.rackKey = rack.key;
+    this.chipButtons.clear();
+    this.chips.setAttribute('aria-label', rack.label);
+    const make = (i: RackItem): HTMLElement => {
+      const b = h('button.chip', {
+        class: i.allowed ? '' : 'barred', 'aria-pressed': 'false', 'aria-disabled': i.allowed ? undefined : 'true', 'aria-label': rack.names(i), 'data-chip': i.key,
+        onclick: () => (i.allowed ? rack.pick(i) : this.say(rack.refused(i), 3.5)),
+        onpointerenter: () => this.on.pick(this.picked, i.key), onpointerleave: () => this.on.pick(this.picked, null),
+        onfocus: () => this.on.pick(this.picked, i.key), onblur: () => this.on.pick(this.picked, null),
+      }) as HTMLButtonElement;
+      this.chipButtons.set(i.key, b);
+      return b;
+    };
+    fill(this.chips, rack.groups.map((g) => g.map(make)));
+    this.on.rack(rack.groups);
+  }
+  private setPicked(keys: string[]): void {
+    this.picked = keys;
+    for (const [k, b] of this.chipButtons) b.setAttribute('aria-pressed', String(keys.includes(k)));
+    this.on.pick(keys, null);
+  }
+  get chipKeys(): string[] {
+    return [...this.chipButtons.keys()];
+  }
+  placeChip(key: string, x: number, y: number, w: number, hh: number): void {
+    const b = this.chipButtons.get(key);
+    if (!b) return;
+    b.style.width = `${w.toFixed(0)}px`;
+    b.style.height = `${hh.toFixed(0)}px`;
+    b.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-50%)`;
+  }
+  /** Clavier : passe au jeton permis suivant ; `row` change de couleur à l'enchère. */
+  moveChip(d: number, suits = false): boolean {
+    if (!this.rackKey) return false;
+    const list = [...this.chipButtons].filter(([k, b]) => k.startsWith(suits ? 's' : 'n') && !b.classList.contains('barred')).map(([, b]) => b);
+    if (!list.length) return true;
+    const at = list.findIndex((b) => b.getAttribute('aria-pressed') === 'true');
+    list[at < 0 ? (d > 0 ? 0 : list.length - 1) : (at + d + list.length) % list.length]!.click();
+    return true;
+  }
+  confirmChip(): boolean {
+    if (!this.rackKey) return false;
+    if (this.onConfirm) this.onConfirm();
+    else this.say('Choisis d’abord un jeton.', 1.8);
+    return true;
+  }
+
   private bidPanel(v: SeatView, forbidden: number | null): void {
     const placed = v.bids.filter((b): b is number => b !== null);
     const sum = placed.reduce((a, b) => a + b, 0);
-    const ask = v.blind ? 'Regarde les cartes des autres. Penses-tu gagner le pli ?' : `Combien de plis penses-tu faire sur ${v.size} ?`;
-    const total = placed.length ? `Déjà ${plural(sum, 'pli annoncé', 'plis annoncés')} pour ${v.size}.` : 'Tu parles en premier.';
-    const why = forbidden === null ? null : `Tu es le dernier à parler : ${forbidden} est interdit, le total des annonces ferait exactement ${v.size}.`;
-    this.open('bids', h('div.talk', null, h('p.ask', null, ask), h('p.sub', null, total, ' ', why && h('span.why', null, why))),
-      h('div.numbers', { role: 'group', 'aria-label': 'Ton annonce' }, Array.from({ length: v.size + 1 }, (_, n) => {
-        const no = n === forbidden;
-        return h('button.num', {
-          class: no ? 'barred' : '', 'aria-disabled': no ? 'true' : undefined, 'aria-label': no ? `${n}, interdit` : `Annoncer ${n}`,
-          onclick: () => (no ? this.say(why!, 3.5) : this.on.act({ type: 'bid', seat: 0, value: n })),
-        }, n);
-      })));
+    const why = forbidden === null ? null : `Tu parles en dernier : ${forbidden} est interdit, le total ferait exactement ${v.size}.`;
+    this.setRack({
+      key: `b${v.revision}`, label: 'Ton annonce',
+      groups: [Array.from({ length: v.size + 1 }, (_, n) => ({ key: `n${n}`, label: String(n), suit: null, allowed: n !== forbidden }))],
+      names: (i) => (i.allowed ? `Annoncer ${i.label}` : `${i.label}, interdit`), refused: () => why!,
+      pick: (i) => { this.on.ui(); this.setPicked([i.key]); draw(); },
+    });
+    const draw = () => {
+      const n = this.picked[0] ? Number(this.picked[0].slice(1)) : null;
+      this.onConfirm = n === null ? null : () => this.on.act({ type: 'bid', seat: 0, value: n });
+      this.open('slim bids',
+        h('div.talk', null,
+          h('p.ask', null, v.blind ? 'Regarde les cartes des autres. Penses-tu gagner le pli ?' : `Combien de plis sur ${v.size} ?`),
+          h('p.sub', null, why ? h('span.why', null, why) : placed.length ? `Déjà ${plural(sum, 'pli annoncé', 'plis annoncés')} pour ${v.size}.` : 'Tu parles en premier. Prends un jeton.')),
+        n !== null && h('button.primary', { onclick: () => this.confirmChip() }, `Confirmer ${n}`));
+    };
+    draw();
   }
 
   private auctionPanel(v: SeatView, min: number, max: number, canPass: boolean): void {
-    const key = `${v.revision}`;
-    if (this.auctionKey !== key) {
-      this.auctionKey = key;
-      this.count = canPass ? min : Math.min(max, Math.max(min, 4));
-      const lengths = SUITS.map((s) => v.hands[0]!.filter((c) => suitOf(c) === s).length);
-      this.suit = lengths.indexOf(Math.max(...lengths)) as Suit;
-    }
     const best = v.auction?.best;
-    const redraw = () => this.auctionPanel(v, min, max, canPass);
-    const set = (n: number) => { this.count = Math.max(min, Math.min(max, n)); this.on.ui(); redraw(); };
-    this.open('auction',
-      h('div.talk', null, h('p.ask', null, 'Choisir l’atout'), h('p.sub', null, best ? ['Meilleur contrat : ', h('b', null, `${best.count} `, suitMark(best.suit)), ` par ${v.players[best.seat]!.name}. Il faut annoncer au moins ${min}.`]
-        : `Tu ouvres : choisis une couleur et un objectif de 0 à ${max}. Le meilleur contrat fixe l’atout.`)),
-      h('div.bidrow', null,
-        h('div.suits', { role: 'radiogroup', 'aria-label': 'Couleur d’atout' }, SUITS.map((s) => h('button.suitpick', {
-          role: 'radio', 'aria-checked': String(s === this.suit), 'aria-label': SUIT_NAME[s], onclick: () => { this.suit = s; this.on.ui(); redraw(); },
-        }, suitMark(s)))),
-        h('div.stepper', { role: 'group', 'aria-label': 'Nombre de plis' },
-          h('button.num', { disabled: this.count <= min, 'aria-label': 'Un pli de moins', onclick: () => set(this.count - 1) }, '−'),
-          h('output', { 'aria-live': 'polite' }, this.count),
-          h('button.num', { disabled: this.count >= max, 'aria-label': 'Un pli de plus', onclick: () => set(this.count + 1) }, '+')),
-        h('button.primary', { onclick: () => this.on.act({ type: 'auction', seat: 0, proposal: { count: this.count, suit: this.suit } }) }, `Proposer ${this.count} `, h('span.lbl', null, SUIT_SYMBOL[this.suit])),
-        canPass && h('button.ghost', { onclick: () => this.on.act({ type: 'auction', seat: 0, proposal: null }) }, 'Passer')));
+    const why = best ? `Il faut dépasser le meilleur contrat : au moins ${min}, dans la couleur de ton choix.` : '';
+    const fresh = this.rackKey !== `e${v.revision}`;
+    this.setRack({
+      key: `e${v.revision}`, label: 'Ton enchère',
+      groups: [
+        SUITS.map((s) => ({ key: `s${s}`, label: '', suit: s, allowed: true })),
+        Array.from({ length: v.size + 1 }, (_, n) => ({ key: `n${n}`, label: String(n), suit: null, allowed: n >= min && n <= max })),
+      ],
+      names: (i) => (i.suit !== null ? `Atout ${SUIT_NAME[i.suit]}` : i.allowed ? `${plural(Number(i.label), 'pli')}` : `${i.label}, trop bas`), refused: () => why,
+      pick: (i) => { this.on.ui(); this.setPicked(i.suit !== null ? [i.key, this.picked[1]!] : [this.picked[0]!, i.key]); draw(); },
+    });
+    if (fresh) {
+      const lengths = SUITS.map((s) => v.hands[0]!.filter((c) => suitOf(c) === s).length);
+      this.setPicked([`s${lengths.indexOf(Math.max(...lengths))}`, `n${canPass ? min : Math.min(max, Math.max(min, 4))}`]);
+    }
+    const draw = () => {
+      const suit = Number(this.picked[0]!.slice(1)) as Suit, count = Number(this.picked[1]!.slice(1));
+      this.onConfirm = () => this.on.act({ type: 'auction', seat: 0, proposal: { count, suit } });
+      this.open('slim bids',
+        h('div.talk', null, h('p.ask', null, 'Choisir l’atout'), h('p.sub', null, best ? ['Meilleur contrat : ', h('b', null, `${best.count} `, suitMark(best.suit)), ` par ${v.players[best.seat]!.name}. Minimum ${min}.`]
+          : `Tu ouvres : une couleur et un nombre de 0 à ${max}.`)),
+        h('div.bidrow', null, h('button.primary', { onclick: () => this.confirmChip() }, `Proposer ${count} `, h('span.lbl', null, SUIT_SYMBOL[suit])),
+          canPass && h('button.ghost', { onclick: () => this.on.act({ type: 'auction', seat: 0, proposal: null }) }, 'Passer')));
+    };
+    draw();
   }
 
   /** Équivalent clavier et lecteur d'écran de la main en 3D. */

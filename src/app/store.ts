@@ -1,15 +1,21 @@
 import { STATE_VERSION, type MatchState } from '../engine/game';
 import type { BotLevel, ForeheadMode, RoundMode } from '../engine/rules';
+import { CAST, PLAYABLE, castById } from '../scene/characters/cast';
 import type { Quality } from '../scene/stage';
 
 export interface Settings {
+  /** Volumes séparés : cartes et jetons, voix et gestes, ambiance de salle, musique. */
   effects: number;
+  voices: number;
+  ambience: number;
   music: number;
   muted: boolean;
   fast: boolean;
   motion: boolean;
   hints: boolean;
   quality: Quality;
+  shadows: boolean;
+  bloom: boolean;
 }
 export interface Setup {
   avatar: string;
@@ -32,9 +38,9 @@ export interface SavedMatch {
   felt: string;
 }
 
-export const DEFAULT_SETTINGS: Settings = { effects: 0.8, music: 0.45, muted: false, fast: false, motion: true, hints: true, quality: 'auto' };
+export const DEFAULT_SETTINGS: Settings = { effects: 0.8, voices: 0.7, ambience: 0.5, music: 0.4, muted: false, fast: false, motion: true, hints: true, quality: 'auto', shadows: true, bloom: true };
 export const DEFAULT_SETUP: Setup = {
-  avatar: 'ines', outfit: 0, felt: 'emeraude', players: 4, maxHand: null, mode: 'montee', forehead: 'toujours', level: 'intermediaire',
+  avatar: 'roxie', outfit: 1, felt: 'emeraude', players: 4, maxHand: null, mode: 'montee', forehead: 'toujours', level: 'intermediaire',
 };
 
 export const FELTS = [
@@ -65,7 +71,21 @@ function write(name: string, value: unknown): void {
 
 export const loadSettings = (): Settings => ({ ...DEFAULT_SETTINGS, ...read<Partial<Settings>>('reglages') });
 export const saveSettings = (s: Settings): void => write('reglages', s);
-export const loadSetup = (): Setup => ({ ...DEFAULT_SETUP, ...read<Partial<Setup>>('partie') });
+export function loadSetup(): Setup {
+  const s = { ...DEFAULT_SETUP, ...read<Partial<Setup>>('partie') };
+  // Réglage enregistré avec une ancienne distribution : on revient à un personnage existant.
+  const who = PLAYABLE.find((c) => c.id === s.avatar);
+  return who ? { ...s, outfit: who.outfits[s.outfit] ? s.outfit : who.outfit } : { ...s, avatar: DEFAULT_SETUP.avatar, outfit: DEFAULT_SETUP.outfit };
+}
+/** Même précaution pour une partie enregistrée : chaque siège garde un occupant distinct. */
+function repairCast(cast: Seat[]): Seat[] {
+  const known = (id: string) => CAST.some((c) => c.id === id);
+  const free = CAST.filter((c) => !cast.some((s) => s.id === c.id));
+  return cast.map((s) => {
+    const c = known(s.id) ? castById(s.id) : free.shift() ?? CAST[0]!;
+    return { id: c.id, outfit: c.id === s.id && c.outfits[s.outfit] ? s.outfit : c.outfit };
+  });
+}
 export const saveSetup = (s: Setup): void => write('partie', s);
 export const seenHint = (id: string): boolean => (read<string[]>('aides') ?? []).includes(id);
 export const markHint = (id: string): void => write('aides', [...new Set([...(read<string[]>('aides') ?? []), id])]);
@@ -92,7 +112,7 @@ export function loadMatch(): SavedMatch | null {
   try {
     const m = JSON.parse(unscramble(raw)) as SavedMatch;
     if (m.state.version !== STATE_VERSION || m.cast.length !== m.state.config.players.length || m.state.phase === 'matchEnd') return null;
-    return m;
+    return { ...m, cast: repairCast(m.cast) };
   } catch {
     return null;
   }

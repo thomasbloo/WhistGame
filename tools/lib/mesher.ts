@@ -66,10 +66,19 @@ export function meshSdf(f: Sdf, box: Box, h: number, targetTris: number, maxErro
   project(f, P, h);
   let I: Uint32Array = new Uint32Array(idx);
   if (I.length / 3 > targetTris) {
-    // Tient compte des normales : la silhouette et les reflets survivent à la simplification.
+    // Erreur absolue bornée : les plans deviennent de grandes facettes, les reliefs restent.
     const N = sdfNormals(f, P, h * 0.6);
+    let ext = 0;
+    for (let k = 0; k < 3; k++) {
+      let lo = Infinity, hi = -Infinity;
+      for (let i = k; i < P.length; i += 3) {
+        lo = Math.min(lo, P[i]!);
+        hi = Math.max(hi, P[i]!);
+      }
+      ext = Math.max(ext, hi - lo);
+    }
     [I] = MeshoptSimplifier.simplifyWithAttributes(
-      I, P, 3, N, 3, [0.35, 0.35, 0.35], null, targetTris * 3, maxError * 4, [],
+      I, P, 3, N, 3, [0.02, 0.02, 0.02], null, targetTris * 3, maxError / ext, [],
     ) as unknown as [Uint32Array, number];
   }
   return compact(P, I);

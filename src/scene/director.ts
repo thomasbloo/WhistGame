@@ -1,16 +1,16 @@
 import { Quaternion, Vector3 } from 'three';
-import { sortHand, type Card } from '../engine/cards';
+import { sortHand, type Card, type Suit } from '../engine/cards';
 import type { SeatEvent, SeatView } from '../engine/view';
 import { cardQuat, type SeatActor } from './actor';
 import type { CardProp } from './cards/cards';
-import { goal, type Emote } from './characters/character';
+import { goal } from './characters/character';
 import type { Stage } from './stage';
 import { ease } from './tween';
 import { TABLE } from './world/room';
 
-export type SoundCue = 'flick' | 'slide' | 'place' | 'gather' | 'shuffle' | 'turn' | 'chime' | 'raise' | 'win' | 'lose' | 'knock' | 'chip';
+export type SoundCue = 'flick' | 'slide' | 'place' | 'gather' | 'shuffle' | 'turn' | 'chime' | 'raise' | 'win' | 'lose' | 'knock' | 'chip' | 'counter' | 'voice';
 
-const TOP = TABLE.height + 0.0012;
+const H = TABLE.height, TOP = H + 0.0012;
 /** Écart entre cartes empilées : un paquet entier reste bas et ne masque pas le pli. */
 const DECK_T = 0.0005;
 const DOWN = new Vector3(0, -1, 0);
@@ -25,6 +25,9 @@ export class Director {
   private pendingPickup: (() => Promise<void>) | null = null;
   private center: CardProp[] = [];
   private trick: { seat: number; prop: CardProp }[] = [];
+  /** Compteurs affichés devant les sièges ; ils ne suivent que les événements publics. */
+  private won: number[] = [];
+  private bids: (number | null)[] = [];
   onSound: (cue: SoundCue, volume?: number) => void = () => {};
   /** Temps d'exposition d'un pli complet, en secondes à vitesse normale. */
   trickHold = 1.5;
@@ -58,14 +61,20 @@ export class Director {
       case 'auctionStarted':
         return this.pickup();
       case 'auctionProposed':
+        return this.placeChip(event.seat, String(event.proposal.count), event.proposal.suit);
       case 'bidPlaced':
-        return this.speak(event.seat, event.type === 'bidPlaced' ? event.value : event.proposal.count);
+        this.bids[event.seat] = event.value;
+        return this.placeChip(event.seat, String(event.value), null);
       case 'auctionPassed':
-        return this.speak(event.seat, 0);
+        return this.passTurn(event.seat);
       case 'auctionWon':
+        // Seul le contrat gagnant reste sur le tapis : il vaut désormais annonce.
+        this.stage.clearBids(event.seat);
+        this.bids[event.seat] = event.proposal.count;
         this.stage.setMedallion(event.proposal.suit, true);
         this.onSound('chime');
-        this.express(event.seat, 'pouce', 0.6);
+        this.count();
+        this.react(event.seat, 'win', 0.8);
         return this.wait(1.0);
       case 'biddingClosed':
         this.onSound('knock');
@@ -80,13 +89,13 @@ export class Director {
           if (a.local) return;
           const ok = bids[i] === won[i];
           a.char.setExpression(ok ? { smile: 0.9, brow: 0.4 } : { smile: -0.6, brow: -0.4 });
-          if (Math.random() < 0.75) window.setTimeout(() => { if (alive()) a.char.playEmote(ok ? 'victoire' : Math.random() < 0.5 ? 'depite' : 'hausser'); }, 150 + Math.random() * 700);
+          if (Math.random() < 0.85) window.setTimeout(() => { if (alive()) a.char.react(ok ? 'win' : 'lose'); }, 150 + Math.random() * 700);
         });
         this.onSound(bids[this.localSeat] === won[this.localSeat] ? 'win' : 'lose');
         return this.wait(0.7);
       }
       case 'matchEnded':
-        this.actors.forEach((a, i) => { if (!a.local) a.char.playEmote(event.winners.includes(i) ? 'victoire' : 'applaudir'); });
+        this.actors.forEach((a, i) => { if (!a.local) { if (event.winners.includes(i)) a.char.react('win'); else a.char.playEmote('applaudir'); }; });
         return this.wait(0.5);
     }
   }
@@ -95,9 +104,13 @@ export class Director {
     return this.stage.tweens.wait(s);
   }
 
-  private express(seat: number, emote: Emote, chance: number): void {
+  private react(seat: number, how: 'win' | 'lose', chance: number): void {
     const a = this.actors[seat]!;
-    if (!a.local && Math.random() < chance) a.char.playEmote(emote);
+    if (!a.local && !a.char.emoting && Math.random() < chance) a.char.react(how);
+  }
+  /** Fait tourner les tambours vers les valeurs publiques courantes. */
+  private count(instant = false): void {
+    if (this.stage.setCounters(this.won, this.bids, instant) && !instant) this.onSound('counter', 0.7);
   }
 
   // ————————————————————————————————————————————— Distribution
@@ -108,15 +121,22 @@ export class Director {
     this.stage.setMedallion(null, false);
     this.stage.setTurn(null);
     this.stage.setDealer(e.dealer, true);
+    this.stage.clearBids();
+    this.won = this.actors.map(() => 0);
+    this.bids = this.actors.map(() => null);
+    this.count();
     for (const a of this.actors) {
       a.char.setExpression({});
-      a.attention = dealer.headPosition().lerp(new Vector3(0, 0.9, 0), 0.5);
+      a.attention = dealer.headPosition().lerp(new Vector3(0, 1.0, 0), 0.5);
       a.selected = a.focus = null;
       a.illegal.clear();
     }
 
     // Rassemble le paquet dans la main gauche du donneur.
-    const deckAt = (i: number) => dealer.frame.localToWorld(new Vector3(0.095, 0.825 + i * DECK_T, 0.315));
+    // Bord de table et avancée du buste diffèrent selon la carrure du donneur.
+    const front = dealer.radius - TABLE.radius + 0.13, hs = dealer.char.build.hand;
+    const deckY = H + 0.030 + 0.034 * hs;
+    const deckAt = (i: number) => dealer.frame.localToWorld(new Vector3(0.095, deckY + i * DECK_T, front));
     const deckQ = cardQuat(DOWN, dealer.tablePoint(-1, 0, 0).setY(0));
     const used = cards.props.filter((p) => p.shown);
     for (const p of used) this.toRoot(p);
@@ -127,7 +147,7 @@ export class Director {
     }
     this.center = [];
     this.trick = [];
-    dealer.left = goal([0.10, 0.798, 0.225], [-0.25, 0.05, 1], [0.1, -1, 0.05], 'deck', 0.35);
+    dealer.left = goal([0.10, deckY - 0.022 * hs, front - 0.085 * hs], [-0.25, 0.05, 1], [0.1, -1, 0.05], 'deck', 0.35);
     const deck: CardProp[] = [...used];
     if (used.length) {
       this.onSound('gather');
@@ -147,7 +167,7 @@ export class Director {
 
     // Mélange : deux paquets qui s'entrelacent.
     this.onSound('shuffle');
-    dealer.right = goal([-0.02, 0.86, 0.33], [0.65, -0.1, 0.75], [0.1, 1, 0.1], 'pinch', 0.5);
+    dealer.right = goal([-0.02 - 0.03 * hs, deckY + 0.052, front - 0.01], [0.65, -0.1, 0.75], [0.1, 1, 0.1], 'pinch', 0.5);
     const sideways = dealer.tablePoint(0, 0.05, 0).setY(0);
     for (let r = 0; r < 2; r++) {
       await Promise.all([tweens.run(0.34, (k) => {
@@ -173,13 +193,13 @@ export class Director {
         const seat = (e.dealer + j) % n;
         const prop = deck.pop()!;
         const pile = piles[seat]!;
-        const to = this.actors[seat]!.tablePoint(0.50, (Math.random() - 0.5) * 0.03, TOP + pile.length * DECK_T);
+        const to = this.actors[seat]!.tablePoint(0.60, (Math.random() - 0.5) * 0.03, TOP + pile.length * DECK_T);
         const q = cardQuat(DOWN, this.actors[seat]!.tablePoint(-1, (Math.random() - 0.5) * 0.35, 0).setY(0));
         pile.push(prop);
         landings.push(tweens.run(0, () => {
           this.onSound('flick', 0.5);
           const dir = dealer.frame.worldToLocal(to.clone());
-          dealer.right = goal([-0.04 + dir.x * 0.16, 0.85, 0.36 + dir.z * 0.08], [0.35 + dir.x * 0.4, -0.05, 1], [0.05, 1, 0.1], 'pinch', 0.5);
+          dealer.right = goal([-0.05 + dir.x * 0.13, deckY + 0.045, front + 0.03 + dir.z * 0.07], [0.35 + dir.x * 0.4, -0.05, 1], [0.05, 1, 0.1], 'pinch', 0.5);
         }, k * gap).then(() => tweens.move(prop, { pos: to, quat: q }, 0.30, { ease: ease.out, arc: 0.035, spin: 2.2 })));
         k++;
       }
@@ -220,7 +240,7 @@ export class Director {
 
   private async liftHands(piles: CardProp[][], hands: (Card[] | null)[], blind: boolean, alive: () => boolean): Promise<void> {
     this.onSound(blind ? 'raise' : 'slide');
-    for (const a of this.actors) a.attention = new Vector3(0, 1.1, 0);
+    for (const a of this.actors) a.attention = new Vector3(0, 1.15, 0);
     if (blind) {
       this.actors.forEach((a, s) => {
         const p = piles[s]![0]!;
@@ -254,35 +274,55 @@ export class Director {
 
   // ————————————————————————————————————————————— Annonces
 
-  private async speak(seat: number, value: number): Promise<void> {
-    const a = this.actors[seat]!;
+  /** Tout le monde se tourne vers celui qui parle. */
+  private listen(a: SeatActor): void {
     const head = a.headPosition();
     for (const o of this.actors) if (o !== a) {
       o.attention = head;
       if (Math.random() < 0.6) o.lookNow('attention', 1.6);
     }
+  }
+  /** Une annonce est un geste : le jeton numéroté glisse de la main vers le tapis. */
+  private async placeChip(seat: number, label: string, suit: Suit | null): Promise<void> {
+    const a = this.actors[seat]!;
+    this.listen(a);
+    a.char.playEmote('jeton');
+    if (!a.local) {
+      a.char.talking = 1;
+      a.char.setExpression({ smile: 0.3, brow: 0.45 });
+      this.onSound('voice');
+    }
+    this.stage.placeBid(seat, label, suit, true);
+    await this.wait(0.62);
     this.onSound('chip', 0.8);
+    this.count();
+    await this.wait(a.local ? 0.35 : 0.5);
+    a.char.talking = 0;
+    if (!a.local) a.char.setExpression({});
+  }
+  private async passTurn(seat: number): Promise<void> {
+    const a = this.actors[seat]!;
+    this.listen(a);
+    this.onSound('knock', 0.6);
     if (a.local) return this.wait(0.35);
+    a.char.playEmote('hausser');
+    this.onSound('voice');
     a.char.talking = 1;
-    a.char.setExpression({ smile: 0.3, brow: 0.45 });
-    a.right = goal([-0.14, 0.90, 0.36], [0.1, 0.55, 0.8], [-0.4, 0.6, -0.5], value === 1 ? 'point' : 'open', 0.45);
     await this.wait(0.75);
     a.char.talking = 0;
-    a.right = null;
-    a.char.setExpression({});
   }
 
   // ————————————————————————————————————————————— Jeu d'une carte
 
   /** Les cartes du pli sont grossies pour rester lisibles sur un téléphone. */
   private get trickScale(): number {
-    return this.actors.length <= 4 ? 1.38 : 1.26;
+    return this.actors.length <= 4 ? 1.55 : 1.42;
   }
 
   private slot(seat: number, order: number): { pos: Vector3; quat: Quaternion } {
     const n = this.actors.length;
     const a = this.actors[seat]!;
-    const r = n <= 4 ? 0.212 : a.local ? 0.228 : 0.262;
+    const r = n <= 4 ? (a.local ? 0.215 : 0.250) : a.local ? 0.235 : 0.305;
     const pos = a.tablePoint(r, 0, TOP + 0.0004 + order * 0.0007);
     // Orientée vers son propriétaire, mais adoucie pour rester lisible par le joueur local.
     let d = a.angle - (this.stage.local?.angle ?? 0);
@@ -308,17 +348,17 @@ export class Director {
     a.illegal.clear();
     if (!prop) throw new Error('Carte introuvable dans la scène');
     for (const o of this.actors) if (o !== a) {
-      o.attention = new Vector3(0, 0.75, 0);
+      o.attention = new Vector3(0, H, 0);
       o.lookNow('attention', 1.2);
     }
     a.lean = a.local ? 0 : 0.24;
-    const s = a.char.root.scale.x;
+    const hs = a.char.build.hand, far = a.radius - 0.52;
     const hold = (p: CardProp) => {
       // La main accompagne la carte, dans la limite de son allonge.
       const w = a.frame.worldToLocal(p.getWorldPosition(new Vector3()));
-      const reach = Math.min(w.z, a.local ? 0.62 : 0.66);
+      const reach = Math.min(w.z, far);
       const m = blind && a.cardHand === 'L' ? -1 : 1;
-      a[m < 0 ? 'left' : 'right'] = goal([(w.x - m * 0.055) / s, (w.y + 0.028) / s, (reach - 0.115) / s], [m * 0.42, -0.16, 0.9], [m * 0.1, 1, 0.15], 'pinch', 0.55);
+      a[m < 0 ? 'left' : 'right'] = goal([w.x - m * 0.050 * hs, Math.max(w.y + 0.026 * hs, H + 0.04 * hs), reach - 0.105 * hs], [m * 0.42, -0.16, 0.9], [m * 0.1, 1, 0.15], 'pinch', 0.55);
     };
     const reaching = blind ? 0.05 : 0.20;
     if (!blind) hold(prop);
@@ -375,6 +415,10 @@ export class Director {
       o.lookNow('attention', 1.5);
     }
     a.char.setExpression({ smile: 0.7, brow: 0.3 });
+    this.won[winner] = (this.won[winner] ?? 0) + 1;
+    this.count();
+    const bid = this.bids[winner] ?? null;
+    if (bid !== null) this.react(winner, this.won[winner]! > bid ? 'lose' : 'win', this.won[winner]! >= bid ? 0.55 : 0.18);
     const y0 = best.position.y;
     await tweens.run(this.trickHold, (k) => {
       best.glow = Math.min(1, k * 6) * (0.75 + 0.25 * Math.sin(k * 14));
@@ -385,13 +429,13 @@ export class Director {
     this.trick = [];
     // Le gagnant ramasse et empile le pli devant lui.
     a.lean = a.local ? 0 : 0.26;
-    a.right = goal([-0.06, 0.80, 0.52], [0.25, -0.1, 1], [0.05, 1, 0.1], 'rest', 0.5);
+    a.right = goal([-0.06, a.char.palmOn(H) + 0.012, a.radius - 0.60], [0.25, -0.05, 1], [0.05, 1, 0.1], 'rest', 0.5);
     this.onSound('gather');
-    const mid = a.tablePoint(0.30, 0, TOP);
+    const mid = a.tablePoint(0.42, 0, TOP);
     const q = cardQuat(DOWN, a.tablePoint(-1, 0, 0).setY(0));
     await Promise.all(trick.map((t, i) => tweens.move(t.prop, { pos: mid.clone().setY(TOP + i * DECK_T), quat: q, scale: 0.9 }, 0.34, { arc: 0.05, delay: i * 0.02 })));
     if (!alive()) return;
-    a.right = goal([-0.20, 0.78, 0.36], [0.2, -0.1, 1], [0.05, 1, 0.1], 'rest', 0.5);
+    a.right = goal([-0.24, a.char.palmOn(H) + 0.008, a.radius - 0.78], [0.2, -0.05, 1], [0.05, 1, 0.1], 'rest', 0.5);
     await Promise.all(trick.map((t, i) => {
       t.prop.dim = t.prop.glow = 0;
       const spot = this.pileSpot(a, a.piles.length, i);
@@ -407,10 +451,10 @@ export class Director {
   /** Paquets de plis empilés en quinconce, à droite du joueur. */
   private pileSpot(a: SeatActor, trick: number, i: number): { pos: Vector3; quat: Quaternion; scale: number } {
     const n = this.actors.length;
-    const pos = a.tablePoint(0.53, 0.215 + (trick % 5) * 0.012, TOP + (trick * n + i) * DECK_T);
+    const pos = a.tablePoint(a.local ? 0.66 : 0.70, 0.27 + (trick % 5) * 0.012, TOP + (trick * n + i) * DECK_T);
     const turn = trick % 2 ? 0.55 : -0.05;
     const f = a.tablePoint(-1, 0, 0).setY(0).applyAxisAngle(UP, turn + i * 0.01);
-    return { pos, quat: cardQuat(DOWN, f), scale: 0.72 };
+    return { pos, quat: cardQuat(DOWN, f), scale: 0.82 };
   }
 
   // ————————————————————————————————————————————— Remise en place instantanée
@@ -424,6 +468,14 @@ export class Director {
     this.trick = [];
     this.stage.setDealer(view.dealer, false);
     this.stage.setMedallion(view.turnUp === null && view.trump !== null ? view.trump : null, false);
+    this.stage.clearBids();
+    this.won = [...view.won];
+    this.bids = [...view.bids];
+    const auctionBest = view.auction?.best ?? null;
+    if (view.phase === 'auction') {
+      for (const e of view.auction!.entries) if (e.proposal) this.stage.placeBid(e.seat, String(e.proposal.count), e.proposal.suit, false);
+    } else view.bids.forEach((b, i) => { if (b !== null) this.stage.placeBid(i, String(b), auctionBest?.seat === i ? auctionBest.suit : null, false); });
+    this.count(true);
     const local = this.actors[this.localSeat]!;
     const face = local.tablePoint(-1, 0, 0).setY(0);
     if (view.turnUp !== null) {
@@ -493,7 +545,7 @@ export class Director {
     if (!a.local && thinking) {
       a.lookNow('cards', 1.4);
       a.char.setExpression({ brow: -0.25, squint: 0.2, smile: 0 });
-      if (Math.random() < 0.10) a.char.playEmote('reflechir');
+      if (Math.random() < 0.12) a.char.playEmote(Math.random() < 0.5 ? 'reflechir' : a.char.member.signature?.emote ?? 'reflechir');
     }
   }
   relax(seat: number): void {

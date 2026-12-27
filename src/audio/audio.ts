@@ -1,6 +1,14 @@
 import type { SoundCue } from '../scene/director';
 
-export type Cue = SoundCue | 'chair' | 'step' | 'clap' | 'ui' | 'yourTurn' | 'error';
+export type Cue = SoundCue | 'chair' | 'step' | 'clap' | 'ui' | 'yourTurn' | 'error' | 'laugh';
+
+export interface Volumes {
+  effects: number;
+  voices: number;
+  ambience: number;
+  music: number;
+  muted: boolean;
+}
 
 /**
  * Tous les sons sont synthétisés sur place (aucun fichier, aucune licence tierce) :
@@ -10,14 +18,15 @@ export class GameAudio {
   private ctx: AudioContext | null = null;
   private master!: GainNode;
   private fx!: GainNode;
+  private voiceBus!: GainNode;
+  private roomBus!: GainNode;
   private musicBus!: GainNode;
   private noise!: AudioBuffer;
   private timer: ReturnType<typeof setInterval> | null = null;
   private beat = 0;
   private nextBeat = 0;
-  private effects = 0.8;
-  private music = 0.45;
-  private muted = false;
+  private vol: Volumes = { effects: 0.8, voices: 0.7, ambience: 0.5, music: 0.4, muted: false };
+  private nextTalk = 0;
 
   /** À appeler lors d'un geste de l'utilisateur : les navigateurs l'exigent. */
   unlock(): void {
@@ -37,7 +46,9 @@ export class GameAudio {
     this.fx = ctx.createGain();
     this.fx.connect(this.master);
     this.musicBus = ctx.createGain();
-    this.musicBus.connect(this.master);
+    this.voiceBus = ctx.createGain();
+    this.roomBus = ctx.createGain();
+    for (const b of [this.musicBus, this.voiceBus, this.roomBus]) b.connect(this.master);
     const len = ctx.sampleRate * 2;
     this.noise = ctx.createBuffer(1, len, ctx.sampleRate);
     const d = this.noise.getChannelData(0);
@@ -52,18 +63,18 @@ export class GameAudio {
     });
   }
 
-  configure(effects: number, music: number, muted: boolean): void {
-    this.effects = effects;
-    this.music = music;
-    this.muted = muted;
+  configure(v: Volumes): void {
+    this.vol = { effects: v.effects, voices: v.voices, ambience: v.ambience, music: v.music, muted: v.muted };
     this.apply();
   }
   private apply(): void {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
-    this.master.gain.setTargetAtTime(this.muted ? 0 : 1, t, 0.05);
-    this.fx.gain.setTargetAtTime(this.effects, t, 0.05);
-    this.musicBus.gain.setTargetAtTime(this.music * 0.8, t, 0.2);
+    this.master.gain.setTargetAtTime(this.vol.muted ? 0 : 1, t, 0.05);
+    this.fx.gain.setTargetAtTime(this.vol.effects, t, 0.05);
+    this.musicBus.gain.setTargetAtTime(this.vol.music * 0.8, t, 0.2);
+    this.voiceBus.gain.setTargetAtTime(this.vol.voices, t, 0.05);
+    this.roomBus.gain.setTargetAtTime(this.vol.ambience, t, 0.2);
   }
   dispose(): void {
     if (this.timer) clearInterval(this.timer);
@@ -114,7 +125,7 @@ export class GameAudio {
 
   play(cue: Cue, volume = 1): void {
     const c = this.ctx;
-    if (!c || c.state !== 'running' || this.muted) return;
+    if (!c || c.state !== 'running' || this.vol.muted) return;
     const t = c.currentTime + 0.005;
     const v = volume, r = () => 0.9 + Math.random() * 0.2;
     switch (cue) {
@@ -145,8 +156,24 @@ export class GameAudio {
         for (let i = 0; i < 20; i++) this.hiss(t + 0.50 + i * 0.014, 0.03, 3900 * r(), 1.4, 0.13 * v);
         break;
       case 'chip':
-        this.tone(t, 2900 * r(), 0.05, 0.10 * v, { type: 'triangle' });
-        this.tone(t + 0.045, 3500 * r(), 0.06, 0.08 * v, { type: 'triangle' });
+        // Argile sur feutre, puis petit rebond.
+        for (const [d, g] of [[0, 1], [0.055, 0.55], [0.095, 0.3]] as const) {
+          this.tone(t + d, 2700 * r(), 0.055, 0.11 * v * g, { type: 'triangle' });
+          this.tone(t + d, 4300 * r(), 0.03, 0.05 * v * g);
+          this.hiss(t + d, 0.025, 1900 * r(), 1.2, 0.20 * v * g);
+        }
+        break;
+      case 'counter':
+        // Tambours mécaniques : crans, puis arrêt.
+        for (let i = 0; i < 4; i++) this.hiss(t + i * 0.055, 0.018, 2600 * r(), 3, 0.16 * v);
+        this.tone(t + 0.24, 1900, 0.10, 0.05 * v, { type: 'triangle' });
+        this.hiss(t + 0.24, 0.03, 900, 1.5, 0.26 * v);
+        break;
+      case 'voice':
+        this.murmur(t, 95 + Math.random() * 95, 0.16 * v, this.voiceBus, 2 + Math.floor(Math.random() * 3));
+        break;
+      case 'laugh':
+        for (let i = 0; i < 5; i++) this.syllable(t + 0.15 + i * 0.17, 210 - i * 9, 0.11, 0.15 * v, 760, this.voiceBus);
         break;
       case 'knock':
         for (const d of [0, 0.13]) {
@@ -178,7 +205,7 @@ export class GameAudio {
         this.hiss(t, 0.05, 900 * r(), 0.9, 0.10 * v);
         break;
       case 'clap':
-        for (let i = 0; i < 9; i++) this.hiss(t + 0.25 + i * 0.19 + Math.random() * 0.02, 0.06, 1300 * r(), 1.1, 0.26 * v);
+        for (let i = 0; i < 9; i++) this.hiss(t + 0.25 + i * 0.19 + Math.random() * 0.02, 0.06, 1300 * r(), 1.1, 0.26 * v, { bus: this.voiceBus });
         break;
       case 'ui':
         this.tone(t, 1400, 0.035, 0.05 * v, { type: 'triangle' });
@@ -202,13 +229,57 @@ export class GameAudio {
     f.frequency.value = 320;
     const g = c.createGain();
     g.gain.value = 0.045;
-    s.connect(f).connect(g).connect(this.musicBus);
+    s.connect(f).connect(g).connect(this.roomBus);
     s.start();
+  }
+
+  /** Syllabe sans mot : onde riche filtrée par une voyelle. */
+  private syllable(t: number, pitch: number, dur: number, gain: number, vowel: number, bus: AudioNode): void {
+    const c = this.ctx!;
+    const s = c.createOscillator();
+    s.type = 'sawtooth';
+    s.frequency.setValueAtTime(pitch * 1.06, t);
+    s.frequency.linearRampToValueAtTime(pitch * 0.94, t + dur);
+    const g = c.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(gain, t + 0.025);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    for (const [f, q, k] of [[vowel, 6, 1], [vowel * 2.1 + 300, 9, 0.4]] as const) {
+      const b = c.createBiquadFilter();
+      b.type = 'bandpass';
+      b.frequency.value = f;
+      b.Q.value = q;
+      const kg = c.createGain();
+      kg.gain.value = k;
+      s.connect(b).connect(kg).connect(g);
+    }
+    g.connect(bus);
+    s.start(t);
+    s.stop(t + dur + 0.05);
+  }
+  private murmur(t: number, pitch: number, gain: number, bus: AudioNode, count: number): void {
+    const vowels = [420, 560, 700, 380, 620];
+    let at = t;
+    for (let i = 0; i < count; i++) {
+      const d = 0.09 + Math.random() * 0.10;
+      this.syllable(at, pitch * (0.92 + Math.random() * 0.2), d, gain * (0.7 + Math.random() * 0.4), vowels[Math.floor(Math.random() * vowels.length)]!, bus);
+      at += d + 0.02 + Math.random() * 0.05;
+    }
+  }
+  /** Conversations lointaines, verres au bar, partie voisine. */
+  private ambience(t: number): void {
+    const r = Math.random();
+    if (r < 0.72) this.murmur(t, 90 + Math.random() * 130, 0.012 + Math.random() * 0.014, this.roomBus, 4 + Math.floor(Math.random() * 7));
+    else if (r < 0.84) for (let i = 0; i < 1 + Math.random() * 2; i++) this.tone(t + i * 0.11, 2900 + Math.random() * 1300, 0.5, 0.020, { bus: this.roomBus });
+    else if (r < 0.94) for (let i = 0; i < 3; i++) this.tone(t + i * 0.06, 2500 + Math.random() * 500, 0.05, 0.016, { type: 'triangle', bus: this.roomBus });
+    else for (let i = 0; i < 9; i++) this.hiss(t + i * 0.02, 0.03, 3400, 1.4, 0.014, { bus: this.roomBus });
+    this.nextTalk = t + 0.5 + Math.random() * 1.6;
   }
 
   private schedule(): void {
     const c = this.ctx!;
     if (c.state !== 'running') return;
+    if (this.nextTalk < c.currentTime) this.ambience(c.currentTime + 0.05);
     if (this.nextBeat < c.currentTime) this.nextBeat = c.currentTime + 0.05;
     while (this.nextBeat < c.currentTime + 0.5) {
       this.playBeat(this.beat++, this.nextBeat);
@@ -242,8 +313,6 @@ export class GameAudio {
       const m = 72 + (Math.random() < 0.65 ? chord[Math.floor(Math.random() * 4)]! % 12 : scale[Math.floor(Math.random() * 7)]! + 5);
       this.keys(t + (Math.random() < 0.5 ? 0 : 0.45), hz(m), 1.1, 0.045);
     }
-    // Verres au bar
-    if (Math.random() < 0.02) this.tone(t + 0.2, 3100 + Math.random() * 900, 0.5, 0.018, { bus });
   }
   private keys(t: number, f: number, dur: number, g: number): void {
     this.tone(t, f, dur, g, { attack: 0.008, bus: this.musicBus });

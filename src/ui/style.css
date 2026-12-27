@@ -86,6 +86,12 @@ section.setup {
 .who p, .note { color: var(--muted); }
 fieldset { border: 0; min-width: 0; }
 legend { padding: 0; margin-bottom: 8px; font-weight: 500; }
+.epithet { color: var(--brass); font-size: 18px; } .who .blurb { color: var(--cream); margin-top: 6px; text-wrap: pretty; }
+.faces { display: grid; grid-template-columns: repeat(5, 1fr); gap: 7px; }
+.faces .person { flex-direction: column; justify-content: center; gap: 5px; min-height: 68px; padding: 8px 2px; font-size: 14px; }
+.wardrobe { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .wardrobe .person { min-height: 58px; line-height: 1.2; padding-left: 11px; gap: 11px; }
+.wardrobe small { display: block; font-size: 13px; color: var(--muted); }
+.gestures { display: flex; flex-wrap: wrap; gap: 8px; } .gesture { width: 48px; height: 48px; font-size: 25px; border-radius: 50%; background: #ffffff0a; box-shadow: inset 0 0 0 1px var(--brass-lo); }
 .people { display: grid; grid-template-columns: repeat(auto-fill, minmax(106px, 1fr)); gap: 8px; }
 .person { min-height: 50px; padding: 6px 7px; display: flex; align-items: center; gap: 7px; border-radius: 3px; background: #ffffff0a; box-shadow: inset 0 0 0 1px #ffffff14; text-align: left; font-size: 15px; }
 .person[aria-checked=true] { background: #4a3110; box-shadow: inset 0 0 0 1.5px var(--brass); }
@@ -102,6 +108,12 @@ legend { padding: 0; margin-bottom: 8px; font-weight: 500; }
 .num:disabled { opacity: .3; cursor: default; }
 @media (hover: hover) { .num:not(:disabled, .barred):hover { background: var(--brass); color: #23150a; } }
 .num.barred { color: #a08c70; background: linear-gradient(to top right, transparent calc(50% - 1.5px), #e0654f 50%, transparent calc(50% + 1.5px)), #1c140d; box-shadow: inset 0 0 0 1px #5a3a30; cursor: not-allowed; }
+
+/* Boutons posés sur les jetons 3D : l'objet se voit, le bouton se touche et se lit. */
+.chips { inset: 0; }
+.chip { position: absolute; left: 0; top: 0; border-radius: 50%; will-change: transform; }
+.chip.barred { cursor: not-allowed; }
+.chip:focus-visible { outline: 3px solid var(--brass-hi); outline-offset: -2px; }
 
 /* ———————————————————————————— Jeu */
 .hud { position: absolute; inset: 0; }
@@ -157,16 +169,13 @@ legend { padding: 0; margin-bottom: 8px; font-weight: 500; }
 .panel.slim { gap: 6px; pointer-events: none; }
 .panel.slim p { background: #140e09de; padding: 6px 16px; border-radius: 3px; }
 .panel.slim .primary { min-width: 180px; font-size: 19px; }
+.panel.bids .talk { background: #140e09e0; padding: 8px 20px 9px; border-radius: 3px; gap: 1px; max-width: min(560px, calc(100vw - 210px)); } .panel.bids .talk p { background: none; padding: 0; }
+.seat:not(.pinned, .talks) .score { display: none; }
 .talk { display: grid; gap: 4px; justify-items: center; }
 .panel .ask { font-size: 19px; font-weight: 500; text-align: center; text-wrap: balance; }
 .panel .sub { font-size: 15px; color: var(--muted); text-align: center; text-wrap: balance; }
 .why { color: #ffb59f; } .warn { color: #ffb59f; }
-.numbers { display: flex; flex-wrap: wrap; justify-content: center; gap: 7px; }
 .bidrow { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 12px; }
-.suits { display: flex; gap: 6px; }
-.suitpick { width: 48px; height: 48px; border-radius: 4px; background: #f6ead2; font-size: 30px; display: grid; place-items: center; line-height: 1; opacity: .55; }
-.suitpick .red { color: #c22a2a; } .suitpick .black { color: #1a1715; }
-.suitpick[aria-checked=true] { opacity: 1; box-shadow: 0 0 0 3px var(--brass); }
 
 .wheel { right: calc(92px + var(--sar)); bottom: calc(24px + var(--sab)); width: 250px; height: 250px; border-radius: 50%; background: radial-gradient(circle, #1a120c 0 24%, #1a120ce6 25% 100%); box-shadow: inset 0 0 0 1px var(--brass-lo), 0 0 30px #000a; animation: pop .2s; }
 @keyframes pop { from { transform: scale(.8); opacity: 0; } }
@@ -236,8 +245,8 @@ select { font: inherit; color: inherit; background: #2b1d10; border: 1px solid v
   .ribbon { font-size: 15px; padding: 5px 18px; }
   .panel:not(.slim) { padding: 7px 12px 9px; gap: 5px; max-width: calc(100vw - 2 * (76px + var(--sar))); }
   .talk { display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: 0 14px; }
-  .panel .ask { font-size: 16px; } .panel .sub { font-size: 13.5px; } .num { height: 44px; min-width: 44px; font-size: 18px; } .numbers { gap: 2px; }
-  .suitpick { width: 44px; height: 44px; } .bidrow { gap: 9px; } .panel .primary, .panel .ghost { min-height: 44px; padding: 6px 16px; font-size: 16px; }
+  .panel .ask { font-size: 16px; } .panel .sub { font-size: 13.5px; } .num { height: 44px; min-width: 44px; font-size: 18px; }
+  .panel.bids .talk { padding: 4px 14px; } .bidrow { gap: 9px; } .panel .primary, .panel .ghost { min-height: 44px; padding: 6px 16px; font-size: 16px; }
   .board { padding: 12px 20px 14px; gap: 6px; } .grid th, .grid td { padding: 4px 8px; } .scores td { font-size: 15px; } .calc { font-size: 15px; }
   .podium { grid-template-columns: 1fr 1fr; } .podium li { padding: 5px 12px; } .podium .note { display: none; } .podium li { grid-template-columns: 28px 1fr 60px; }
   .final .sun { display: none; }
@@ -255,7 +264,7 @@ select { font: inherit; color: inherit; background: #2b1d10; border: 1px solid v
   .ribbon { top: calc(84px + var(--sat)); right: 62px; left: 8px; max-width: calc(100vw - 70px); font-size: 16px; }
   .tools { grid-auto-flow: column; left: 10px; right: 10px; justify-content: space-between; grid-auto-columns: 1fr; } .tool { width: auto; height: 50px; }
   .mine { left: 50%; transform: translateX(-50%); bottom: calc(70px + var(--sab)); white-space: nowrap; min-height: 34px; padding: 3px 14px; }
-  .panel { bottom: calc(114px + var(--sab)); width: calc(100vw - 20px); } .panel:not(.slim) { max-width: none; padding: 12px 14px 14px; }
+  .panel { bottom: calc(114px + var(--sab)); width: calc(100vw - 20px); } .panel:not(.slim) { max-width: none; padding: 12px 14px 14px; } .panel.bids .talk { max-width: 100%; }
   .wheel { right: 12px; bottom: calc(130px + var(--sab)); }
   .board { padding: 18px 14px 18px; } .grid th, .grid td { padding: 8px 4px; }
   .podium li { grid-template-columns: 30px 1fr 62px; } .podium .note { grid-column: 2; grid-row: 2; font-size: 14px; } .podium .sum { grid-row: 1; grid-column: 3; }

@@ -4,11 +4,12 @@ import type { Action, MatchConfig, MatchOptions } from '../engine/game';
 import { maxHandSize } from '../engine/rules';
 import type { SeatEvent, SeatView } from '../engine/view';
 import { GameAudio, type Cue } from '../audio/audio';
-import { CAST, castById } from '../scene/characters/cast';
+import { CAST, PLAYABLE, castById } from '../scene/characters/cast';
 import type { Emote } from '../scene/characters/character';
 import { Director } from '../scene/director';
 import { Stage, angleDelta } from '../scene/stage';
 import type { SeatActor } from '../scene/actor';
+import { TABLE } from '../scene/world/room';
 import { CARD_H } from '../scene/cards/cards';
 import { Vector3 } from 'three';
 import { fill, h, plural, suitMark } from '../ui/dom';
@@ -20,6 +21,9 @@ import * as store from './store';
 
 type Mode = 'loading' | 'menu' | 'setup' | 'walk' | 'sitting' | 'table';
 const shuffle = <T>(a: T[]): T[] => a.map((v) => [Math.random(), v] as const).sort((x, y) => x[0] - y[0]).map((x) => x[1]);
+
+/** Tenue d'un bot : le plus souvent la sienne, parfois une autre collection. */
+const dress = (c: (typeof CAST)[number]): store.Seat => ({ id: c.id, outfit: Math.random() < 0.6 ? c.outfit : Math.floor(Math.random() * c.outfits.length) });
 
 /** Assemble scène, partie, interface et son ; tient l'état de navigation. */
 export class Game {
@@ -67,9 +71,15 @@ export class Game {
       toggleSpeed: () => this.applySettings({ ...this.settings, fast: !this.settings.fast }),
       toggleSound: () => this.applySettings({ ...this.settings, muted: !this.settings.muted }),
       sit: () => void this.sit(), ui: () => this.sound('ui'),
+      rack: (groups) => {
+        if (groups) this.stage.rack.show(groups);
+        else this.stage.rack.hide();
+        this.stage.rig.bidding = groups !== null;
+      },
+      pick: (keys, hovered) => { this.stage.rack.selected = new Set(keys); this.stage.rack.hovered = hovered; },
     });
     fill(ui, this.hud.root, this.screen, this.veil);
-    this.stage.onStep = () => this.audio.play('step', 0.8);
+    this.stage.onStep = () => this.sound('step', 0.8);
     this.stage.onFrame = (dt) => this.frame(dt);
     bindInput(this);
   }
@@ -115,7 +125,7 @@ export class Game {
 
   private async startDemo(): Promise<void> {
     this.demo.stop();
-    const seats = shuffle(CAST).slice(0, 4).map((c) => ({ id: c.id, outfit: Math.floor(Math.random() * 3) }));
+    const seats = shuffle([...PLAYABLE]).slice(0, 4).map(dress);
     this.stage.world.setFelt(store.feltColor(this.setup.felt));
     await this.stage.setCast(seats, null);
     if (this.mode !== 'menu' && this.mode !== 'setup') return;
@@ -135,6 +145,7 @@ export class Game {
         if (what === 'avatar') void this.stage.showcase({ id: next.avatar, outfit: next.outfit });
         if (what === 'felt') this.stage.world.setFelt(store.feltColor(next.felt));
       },
+      emote: (e) => this.stage.previewEmote(e),
       back: () => {
         void this.stage.showcase(null);
         this.mode = 'menu';
@@ -171,8 +182,10 @@ export class Game {
   }
   private draw(): void {
     const s = this.setup;
-    const others = shuffle(CAST.filter((c) => c.id !== s.avatar)).slice(0, s.players - 1);
-    this.cast = [{ id: s.avatar, outfit: s.outfit }, ...others.map((c) => ({ id: c.id, outfit: Math.floor(Math.random() * 3) }))];
+    // Les cinq vedettes d'abord ; Armand complète une table de six.
+    const extra = CAST.filter((c) => !PLAYABLE.includes(c));
+    const pool = [...shuffle(PLAYABLE.filter((c) => c.id !== s.avatar)), ...extra].slice(0, s.players - 1);
+    this.cast = [{ id: s.avatar, outfit: s.outfit }, ...shuffle(pool).map(dress)];
     this.felt = s.felt;
   }
 
@@ -185,6 +198,7 @@ export class Game {
     this.stage.rig.zoomTarget = null;
     this.stage.rig.blind = false;
     this.hud.setSeats(this.cast.map((c, i) => (i === 0 ? 'Toi' : castById(c.id).name)));
+    this.hud.setEmotes(castById(this.cast[LOCAL]!.id));
     this.lastActive = -1;
     fill(this.screen);
   }
@@ -475,7 +489,8 @@ export class Game {
     const { actors, local } = this.stage;
     if (!local) return;
     local.char.playEmote(kind);
-    if (kind === 'applaudir') this.audio.play('clap');
+    if (kind === 'applaudir' || kind === 'sourcil') this.audio.play('clap', kind === 'sourcil' ? 0.5 : 1);
+    if (kind === 'rire') this.audio.play('laugh');
     const eye = this.stage.rig.eye();
     for (const a of actors) if (!a.local) {
       a.attention = eye;
@@ -488,6 +503,9 @@ export class Game {
         if (kind === 'applaudir' && r < 0.35) a.char.playEmote('applaudir');
         if (kind === 'hausser' && r < 0.4) a.char.playEmote('hausser');
         if (kind === 'pouce' && r < 0.5) a.char.playEmote('pouce');
+        if (kind === 'rire' && r < 0.45) a.char.playEmote('rire');
+        const own = a.char.member.signature?.emote;
+        if (own && !['saluer', 'applaudir', 'hausser', 'pouce', 'rire'].includes(kind) && r < 0.6) a.char.playEmote(own);
       }, 450 + Math.random() * 900);
     }
   }
@@ -499,20 +517,36 @@ export class Game {
     if (document.querySelector('dialog[open]')) return;
     pauseDialog({
       rules: rulesDialog, settings: () => this.openSettings(), notebook: this.view ? () => this.notebook() : null,
-      quit: () => void this.curtain(() => this.showMenu()),
+      quit: () => void this.leave(),
     });
+  }
+  /** Se lève de table avant de retrouver le salon. */
+  private async leave(): Promise<void> {
+    if (this.busy) return;
+    if (this.mode === 'table') {
+      this.busy = true;
+      this.mode = 'sitting';
+      this.unzoom();
+      this.match.stop();
+      this.hud.mode('off');
+      fill(this.screen);
+      await this.stage.standUp(() => this.sound('chair', 0.8));
+      this.busy = false;
+    }
+    await this.curtain(() => this.showMenu());
   }
   private openSettings(): void {
     settingsDialog(this.settings, (s) => this.applySettings(s), { resetHelp: store.resetHints });
   }
   private applySettings(s: store.Settings): void {
-    const q = this.settings.quality !== s.quality || this.mode === 'loading';
+    const o = this.settings;
+    const q = o.quality !== s.quality || o.shadows !== s.shadows || o.bloom !== s.bloom || this.mode === 'loading';
     this.settings = s;
     store.saveSettings(s);
-    this.audio.configure(s.effects, s.music, s.muted);
+    this.audio.configure(s);
     this.stage.tweens.speed = s.fast ? 1.9 : 1;
     this.stage.rig.motion = s.motion && !matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (q) this.stage.setQuality(s.quality);
+    if (q) this.stage.setQuality(s.quality, s.shadows, s.bloom);
     this.toggles();
   }
   private toggles(): void {
@@ -544,6 +578,7 @@ export class Game {
     if (this.mode !== 'table') return;
     if (this.zoomSeat !== null) actors[this.zoomSeat]!.headPosition(rig.zoomTarget!);
     this.liftHand();
+    this.placeChips();
     // Plaques nominatives, posées sur le bord de la table devant chacun.
     const w = this.canvas.clientWidth, h0 = this.canvas.clientHeight;
     const pinned = { [-1]: [] as SeatActor[], 1: [] as SeatActor[] };
@@ -551,7 +586,7 @@ export class Game {
     const heading = Math.atan2(-view.x, -view.z);
     for (const a of actors) {
       if (a.local) continue;
-      const p = a.tablePoint(rig.portrait ? 0.80 : 0.88, 0, 0.765);
+      const p = a.tablePoint(0.58, 0, TABLE.height);
       const s = this.stage.toScreen(p);
       const d = p.sub(rig.camera.position);
       const off = angleDelta(heading, Math.atan2(-d.x, -d.z));
@@ -565,12 +600,26 @@ export class Game {
     }
   }
 
+  /** Cale les boutons transparents sur les jetons en 3D. */
+  private placeChips(): void {
+    const { rack } = this.stage;
+    if (!rack.visible) return;
+    const at = new Vector3(), side = this.stage.local!.tablePoint(0, 1, 0).setY(0);
+    for (const key of this.hud.chipKeys) {
+      if (!rack.point(key, at)) continue;
+      const s = this.stage.toScreen(at), s2 = this.stage.toScreen(at.clone().addScaledVector(side, rack.spread.x));
+      const w = Math.max(44, Math.hypot(s2.x - s.x, s2.y - s.y) - 2);
+      this.hud.placeChip(key, s.x, s.y, w, Math.max(44, w * 0.86));
+    }
+  }
+
   /** Garde les indices de ses cartes visibles au-dessus du panneau de choix, quel que soit l'écran. */
   private liftHand(): void {
     const top = this.hud.panelTop, stage = this.stage, me = stage.local;
     const h0 = this.canvas.clientHeight;
     const mid = me?.hand[Math.floor(me.hand.length / 2)];
-    let want = 0;
+    // Les jetons d'annonce passent devant : l'éventail descend un peu.
+    let want = stage.rig.bidding && stage.rig.stance === 'neutral' ? -0.05 : 0;
     if (top !== null && mid && stage.rig.stance === 'neutral' && !stage.rig.zoomTarget) {
       const edge = stage.toScreen(new Vector3(0, CARD_H / 2, 0).applyMatrix4(mid.matrixWorld)).y;
       want = Math.max(0, Math.min(0.13, stage.handLift + (edge - (top - Math.max(66, h0 * 0.11))) / (h0 * 2.2)));

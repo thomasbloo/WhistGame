@@ -4,8 +4,7 @@
  */
 export type P3 = [number, number, number];
 export type MatKey =
-  | 'walnut' | 'parquet' | 'wallpaper' | 'marble' | 'carpet' | 'city' | 'poster1' | 'poster2' | 'poster3' | 'roulette'
-  | 'betting' | 'plaster' | 'brass' | 'velvet' | 'fabric' | 'glow' | 'bottle' | 'mirror' | 'leaf' | 'lacquer';
+  | 'walnut' | 'parquet' | 'wallpaper' | 'marble' | 'carpet' | 'city' | 'plaster' | 'brass' | 'velvet' | 'fabric' | 'glow' | 'bottle' | 'mirror' | 'leaf' | 'lacquer';
 
 export interface Group {
   position: number[];
@@ -108,7 +107,8 @@ export class Geo {
   /** Boîte centrée ; `skip` omet des faces cachées parmi "xXyYzZ" (minuscule = côté négatif). */
   box(k: MatKey, cx: number, cy: number, cz: number, w: number, h: number, d: number, c?: RGB, skip = '', uvScale = 1): void {
     const x0 = cx - w / 2, x1 = cx + w / 2, y0 = cy - h / 2, y1 = cy + h / 2, z0 = cz - d / 2, z1 = cz + d / 2;
-    const q = (o: P3, u: P3, v: P3) => this.quad(k, o, u, v, c, uvScale);
+    const step = k === 'brass' ? 0.8 : this.step;
+    const q = (o: P3, u: P3, v: P3) => this.quad(k, o, u, v, c, uvScale, step);
     if (!skip.includes('Z')) q([x0, y0, z1], [w, 0, 0], [0, h, 0]);
     if (!skip.includes('z')) q([x1, y0, z0], [-w, 0, 0], [0, h, 0]);
     if (!skip.includes('X')) q([x1, y0, z1], [0, 0, -d], [0, h, 0]);
@@ -148,6 +148,38 @@ export class Geo {
         };
       }, c, opts.inside);
     }
+  }
+
+  /** Solide de révolution à pans francs : lustre, vases, piètement. `rot` décale les arêtes. */
+  prism(k: MatKey, profile: [number, number][], seg: number, c?: RGB, opts: { rot?: number; inside?: boolean; uv?: number } = {}): void {
+    const g = this.group(k), s = opts.inside ? -1 : 1;
+    for (let i = 0; i < profile.length - 1; i++) {
+      const [r0, y0] = profile[i]!, [r1, y1] = profile[i + 1]!;
+      if (Math.hypot(r1 - r0, y1 - y0) < 1e-6) continue;
+      for (let j = 0; j < seg; j++) {
+        const a = (opts.rot ?? 0) + (j / seg) * Math.PI * 2, b = a + (Math.PI * 2) / seg, m = (a + b) / 2, ap = Math.cos(Math.PI / seg);
+        const l = Math.hypot((r1 - r0) * ap, y1 - y0) || 1;
+        const nr = ((y1 - y0) / l) * s, ny = (-(r1 - r0) * ap / l) * s;
+        const n: P3 = [Math.sin(m) * nr, ny, Math.cos(m) * nr];
+        const P = (r: number, y: number, q: number): P3 => [Math.sin(q) * r, y, Math.cos(q) * r];
+        const w0 = r0 * 2 * Math.sin(Math.PI / seg), w1 = r1 * 2 * Math.sin(Math.PI / seg), uv = opts.uv ?? 1;
+        const v0 = this.vert(k, P(r0, y0, a), n, j * w0 * uv, y0 * uv, c), v1 = this.vert(k, P(r0, y0, b), n, (j + 1) * w0 * uv, y0 * uv, c);
+        const v2 = this.vert(k, P(r1, y1, a), n, j * w1 * uv, y1 * uv, c), v3 = this.vert(k, P(r1, y1, b), n, (j + 1) * w1 * uv, y1 * uv, c);
+        if (opts.inside) g.index.push(v0, v2, v1, v1, v2, v3);
+        else g.index.push(v0, v1, v2, v1, v3, v2);
+      }
+    }
+  }
+
+  /** Triangle ou quadrilatère à plat. */
+  facet(k: MatKey, pts: P3[], c?: RGB, both = false): void {
+    const [a, b, d] = pts as [P3, P3, P3];
+    const u: P3 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v: P3 = [d[0] - a[0], d[1] - a[1], d[2] - a[2]];
+    const n: P3 = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    const ids = pts.map((p) => this.vert(k, p, n, p[0], p[2], c));
+    const g = this.group(k);
+    for (let i = 1; i < ids.length - 1; i++) g.index.push(ids[0]!, ids[i]!, ids[i + 1]!);
+    if (both) this.facet(k, [...pts].reverse(), c);
   }
 
   cyl(k: MatKey, x: number, y: number, z: number, r: number, h: number, seg = 16, c?: RGB, caps = true): void {

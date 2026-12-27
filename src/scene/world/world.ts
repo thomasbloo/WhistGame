@@ -36,20 +36,20 @@ export class World {
 
   private constructor() {
     this.scene.background = new Color(0x050404);
-    const lamp = new SpotLight(0xffb877, 30, 5, 1.12, 0.55, 2);
-    lamp.position.set(0, LAMP_Y + 0.06, 0);
+    const lamp = new SpotLight(0xffd9b0, 21, 8, 1.0, 0.75, 2);
+    lamp.position.set(0, LAMP_Y - 0.06, 0);
     lamp.target.position.set(0, 0, 0);
     lamp.castShadow = true;
     lamp.shadow.bias = -0.0006;
     lamp.shadow.normalBias = 0.012;
-    lamp.shadow.camera.near = 0.25;
-    lamp.shadow.camera.far = 3.2;
+    lamp.shadow.camera.near = 0.8;
+    lamp.shadow.camera.far = 3.6;
     lamp.shadow.radius = 3;
     this.lampLight = lamp;
     // Rebond chaud du feutre et des cartes sur les visages.
-    this.fill = new PointLight(0xffc48c, 1.15, 3.6, 1.6);
-    this.fill.position.set(0, 1.12, 0);
-    this.scene.add(lamp, lamp.target, this.fill, new HemisphereLight(0x6f86c8, 0x5c2f18, 0.35));
+    this.fill = new PointLight(0xffdcb8, 2.6, 4.5, 1.6);
+    this.fill.position.set(0, 1.5, 0);
+    this.scene.add(lamp, lamp.target, this.fill, new HemisphereLight(0x6f86c8, 0x7a4a2a, 0.9));
     this.blob = blobTexture();
   }
 
@@ -73,7 +73,19 @@ export class World {
       offset += n;
       let material: Material;
       if (key === 'glow') material = new MeshBasicMaterial({ vertexColors: true });
-      else if (key === 'city') material = new MeshBasicMaterial({ map: this.textures.city!, color: new Color(1.15, 1.15, 1.3) });
+      else if (key === 'city') {
+        const m = new MeshBasicMaterial({ map: this.textures.city!, color: new Color(0.55, 0.62, 0.66) });
+        m.onBeforeCompile = (s) => {
+          s.uniforms.uTime = this.cityTime;
+          s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uTime;').replace('#include <map_fragment>', `#include <map_fragment>
+            vec2 cellId = floor(vMapUv * vec2(158.0, 54.0));
+            float rnd = fract(sin(dot(cellId, vec2(12.9898, 78.233))) * 43758.5453);
+            float warm = smoothstep(0.10, 0.30, diffuseColor.r - diffuseColor.b);
+            float on = rnd > 0.72 ? smoothstep(-0.15, 0.15, sin(uTime * (0.10 + rnd * 0.25) + rnd * 90.0)) : 1.0;
+            diffuseColor.rgb *= mix(1.0, 0.22 + 1.05 * on, warm);`);
+        };
+        material = m;
+      }
       else {
         geometry.setAttribute('aLight', new BufferAttribute(slice, 4, true));
         material = staticMaterial(key, this.textures);
@@ -100,12 +112,23 @@ export class World {
     }
   }
 
+  private showAt = new Vector3(0, 0, 3.55);
+  showcaseAt(p: Vector3): void {
+    this.showAt = p.clone();
+    this.lightShowcase(true);
+  }
   /** Éclairage de présentation : le reflet du tapis devient une lumière de face. */
   lightShowcase(on: boolean): void {
-    this.fill.position.set(on ? -0.1 : 0, on ? 1.95 : 1.12, on ? 3.5 : 0);
-    this.fill.intensity = on ? 5.5 : 1.15;
-    this.fill.distance = on ? 4.2 : 3.6;
+    if (on) this.fill.position.set(this.showAt.x + 0.7, 2.0, this.showAt.z + 1.7);
+    else this.fill.position.set(0, 1.5, 0);
+    this.fill.intensity = on ? 7 : 2.6;
+    this.fill.distance = on ? 5.5 : 5;
   }
+  /** Ville lointaine : quelques fenêtres s'allument et s'éteignent. */
+  animate(time: number): void {
+    this.cityTime.value = time;
+  }
+  private readonly cityTime = { value: 0 };
 
   setFelt(color: string): void {
     const m = this.felt!.material as import('three').MeshStandardMaterial;
@@ -116,11 +139,11 @@ export class World {
   }
 
   /** Dispose les fauteuils ; angle 0 = sud, sens horaire vu du dessus. */
-  setSeats(count: number): void {
+  setSeats(count: number, facing = false): void {
     for (const c of this.chairs) c.root.removeFromParent();
     this.chairs.length = 0;
     for (let i = 0; i < count; i++) {
-      const angle = seatAngle(i, count);
+      const angle = seatAngle(i, count, facing);
       const root = new Group();
       for (const p of this.chairParts) {
         const m = new Mesh(p.geometry, p.material);
@@ -149,8 +172,12 @@ export class World {
     const pm = new PMREMGenerator(renderer);
     const hidden = [this.table, ...this.chairs.map((c) => c.root)];
     for (const h of hidden) h.visible = false;
-    const rt = pm.fromScene(this.scene, 0, 0.05, 30, { size: 128, position: new Vector3(0, 1.35, 0.0) });
+    const city = (this.scene.getObjectByName('room-city') as Mesh | undefined)?.material as MeshBasicMaterial | undefined;
+    const night = city?.color.clone();
+    city?.color.multiplyScalar(0.18); // le parquet ne doit pas bleuir sous les fenêtres
+    const rt = pm.fromScene(this.scene, 0, 0.05, 30, { size: 128, position: new Vector3(0, 1.5, 0.0) });
     for (const h of hidden) h.visible = true;
+    if (city && night) city.color.copy(night);
     this.scene.environment = rt.texture;
     this.scene.environmentIntensity = 1.0;
     pm.dispose();
@@ -166,11 +193,19 @@ export class World {
   }
 }
 
-export const SEAT_R = 1.0;
-export const CHAIR_R = 1.08;
+export const SEAT_R = 1.2;
+export const CHAIR_R = 1.24;
 
 /** Siège 0 au sud (+z) ; les suivants dans le sens horaire vu du dessus, donc à gauche. */
-export const seatAngle = (seat: number, count: number): number => -(seat / count) * Math.PI * 2;
+/**
+ * Angle d'un siège, sens horaire. Face au joueur local, les adversaires se resserrent un peu
+ * vers le fond de la table : leurs visages tiennent dans son champ de vision.
+ */
+export function seatAngle(seat: number, count: number, facing = false): number {
+  const t = (seat / count) * Math.PI * 2;
+  if (!facing || seat === 0) return -t;
+  return -(Math.PI + (t - Math.PI) * (count === 3 ? 0.88 : 0.79));
+}
 export const seatDir = (angle: number, out = new Vector3()): Vector3 => out.set(Math.sin(angle), 0, Math.cos(angle));
 
 export function placeAtSeat(o: { position: Vector3; rotation: { y: number } }, angle: number, r: number): void {

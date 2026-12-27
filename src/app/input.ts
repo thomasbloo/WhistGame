@@ -135,6 +135,11 @@ export function bindInput(g: Game): void {
     }
     if (g.mode !== 'table') return;
     const onButton = document.activeElement instanceof HTMLButtonElement;
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      if (hud.moveChip(e.key === 'ArrowRight' ? 1 : -1)) return e.preventDefault();
+    } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      if (hud.moveChip(e.key === 'ArrowDown' ? 1 : -1, true)) return e.preventDefault();
+    } else if (e.key === 'Enter' && (!onButton || document.activeElement!.classList.contains('chip')) && hud.confirmChip()) return e.preventDefault();
     switch (e.key.toLowerCase()) {
       case 'arrowleft': g.step(-1); break;
       case 'arrowright': g.step(1); break;

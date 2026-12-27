@@ -1,17 +1,18 @@
 import {
-  ACESFilmicToneMapping, AdditiveBlending, CanvasTexture, CylinderGeometry, Group, MathUtils, Mesh, MeshBasicMaterial, MeshStandardMaterial,
-  PCFShadowMap, PlaneGeometry, SRGBColorSpace, Vector3, WebGLRenderer,
+  AdditiveBlending, Group, MathUtils, Mesh, MeshBasicMaterial, NeutralToneMapping, PCFShadowMap, PlaneGeometry, Vector2, Vector3, WebGLRenderer,
 } from 'three';
 import type { Suit } from '../engine/cards';
 import { SeatActor, type LocalHandView } from './actor';
 import { CameraRig } from './camera';
-import { loadAtlas, suitColor, suitPath } from './cards/faces';
+import { loadAtlas } from './cards/faces';
 import { CardSystem } from './cards/cards';
-import { CAST } from './characters/cast';
-import { Character, goal } from './characters/character';
+import { Character, type Emote } from './characters/character';
+import { Life } from './life';
+import { Post } from './post';
+import { Chip, ChipRack, Counter, TrumpMarker, dealerButton, glowTexture } from './props';
 import { Tweens, ease } from './tween';
 import { COLLIDERS, ROOM } from './world/room';
-import { CHAIR_R, SEAT_R, TABLE, World, placeAtSeat } from './world/world';
+import { TABLE, World, placeAtSeat } from './world/world';
 
 export type Quality = 'auto' | 'basse' | 'moyenne' | 'haute';
 export interface Casting {
@@ -19,7 +20,9 @@ export interface Casting {
   outfit: number;
 }
 const { clamp, damp } = MathUtils;
-const EXPOSURE = 0.62;
+const EXPOSURE = 1.0;
+/** Recul du fauteuil par rapport aux hanches, et fauteuil tiré pour laisser passer. */
+const CHAIR_BACK = 0.04, CHAIR_OUT = 0.46;
 
 /** Scène complète : rendu, personnages, cartes, caméra et déplacements à pied. */
 export class Stage {
@@ -47,15 +50,21 @@ export class Stage {
   private modelShadow: Mesh | null = null;
   private modelToken = 0;
   private modelYaw = 0;
-  private barman: Character | null = null;
-  private patrons: Character[] = [];
-  private barTime = 0;
+  private life: Life | null = null;
+  private post: Post | null = null;
+  private wantBloom = true;
+  private wantShadows = true;
+  private nextIdle = 5;
+  private time = 0;
+  /** Compteurs et jetons d'annonce, par siège. */
+  readonly counters: Counter[] = [];
+  private readonly bidChips: (Chip | null)[] = [];
+  rack!: ChipRack;
   private playerShadow: Mesh | null = null;
   private readonly turnGlow: Mesh;
   private turnSeat: number | null = null;
   private readonly dealerChip: Group;
-  private readonly medallion: Group;
-  private medalFace: MeshStandardMaterial;
+  private readonly medallion = new TrumpMarker();
   private quality: Exclude<Quality, 'auto'> = 'haute';
   private auto = true;
   private ratio = 1;
@@ -69,7 +78,7 @@ export class Stage {
 
   constructor(readonly canvas: HTMLCanvasElement) {
     this.renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    this.renderer.toneMapping = ACESFilmicToneMapping;
+    this.renderer.toneMapping = NeutralToneMapping;
     this.renderer.toneMappingExposure = EXPOSURE;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = PCFShadowMap;
@@ -80,28 +89,17 @@ export class Stage {
     this.turnGlow.rotation.order = 'YXZ';
     this.turnGlow.renderOrder = 2;
 
-    const brass = new MeshStandardMaterial({ color: 0xd9a852, metalness: 1, roughness: 0.28 });
-    const disc = (r: number, h: number, tex: CanvasTexture) => {
-      const g = new Group();
-      const face = new MeshStandardMaterial({ map: tex, metalness: 0.35, roughness: 0.4 });
-      const m = new Mesh(new CylinderGeometry(r, r, h, 40), [brass, face, brass]);
-      m.position.y = h / 2;
-      m.castShadow = m.receiveShadow = true;
-      g.add(m);
-      g.visible = false;
-      return { g, face };
-    };
-    this.dealerChip = disc(0.026, 0.007, chipTexture()).g;
-    const med = disc(0.062, 0.012, medalTexture(3));
-    this.medallion = med.g;
-    this.medalFace = med.face;
+    this.dealerChip = dealerButton();
   }
 
   async load(onProgress: (f: number) => void): Promise<void> {
-    this.world = await World.load((n) => onProgress(Math.min(0.75, n / 14)));
+    this.world = await World.load((n) => onProgress(Math.min(0.75, n / 10)));
     const scene = this.world.scene;
-    scene.add(this.cardRoot, this.turnGlow, this.dealerChip, this.medallion, this.rig.camera);
-    this.cards = new CardSystem(this.cardRoot, await loadAtlas(Math.min(16, this.renderer.capabilities.getMaxAnisotropy())));
+    scene.add(this.cardRoot, this.turnGlow, this.dealerChip, this.medallion.root, this.rig.camera);
+    const atlas = await loadAtlas(Math.min(16, this.renderer.capabilities.getMaxAnisotropy()));
+    this.cards = new CardSystem(this.cardRoot, atlas);
+    this.life = new Life(this.world, atlas);
+    this.rack = new ChipRack(scene);
     this.world.setFelt('#0b5341');
     this.world.setSeats(4);
     onProgress(0.85);
@@ -115,30 +113,32 @@ export class Stage {
   /** Installe les joueurs. Le siège 0 est toujours celui du joueur local. */
   async setCast(cast: Casting[], localSeat: number | null): Promise<void> {
     const chars = await Promise.all(cast.map((c) => Character.create(c.id, c.outfit)));
-    const used = new Set(cast.map((c) => c.id));
-    const spare = CAST.filter((c) => !used.has(c.id));
-    const extras = this.quality === 'basse' ? [] : await Promise.all(spare.slice(0, this.quality === 'haute' ? 2 : 1).map((c, i) => Character.create(c.id, (i + 1) % 3)));
     this.clearCast();
-    this.world.setSeats(cast.length);
+    this.world.setSeats(cast.length, localSeat !== null);
     chars.forEach((ch, i) => {
-      const a = new SeatActor(i, cast.length, ch, i === localSeat, this.world.scene);
+      const a = new SeatActor(i, cast.length, ch, i === localSeat, this.world.scene, localSeat !== null);
       ch.sit = ch.sitTarget = 1;
       this.actors.push(a);
       if (i === localSeat) this.local = a;
     });
-    [this.barman, ...this.patrons] = extras as [Character | null, ...Character[]];
-    this.barman ??= null;
-    if (this.barman) {
-      this.barman.root.position.set(0.55, 0, -3.66);
-      this.barman.castShadow = false;
-      this.world.scene.add(this.barman.root);
-    }
-    for (const p of this.patrons) {
-      p.root.position.set(3.98, -0.02, 1.7);
-      p.root.rotation.y = -Math.PI / 2;
-      p.sit = p.sitTarget = 1;
-      p.castShadow = false;
-      this.world.scene.add(p.root);
+    this.actors.forEach((a, i) => {
+      placeAtSeat(this.world.chairs[i]!.root, a.angle, a.radius + CHAIR_BACK);
+      const c = new Counter();
+      c.root.position.copy(a.local ? a.tablePoint(0.60, 0.40, TABLE.height) : a.tablePoint(0.735, 0, TABLE.height));
+      c.root.userData.size = a.local ? 0.78 : 1;
+      this.world.scene.add(c.root);
+      this.counters.push(c);
+      this.bidChips.push(null);
+    });
+    this.orientCounters();
+    // Les figurants arrivent sans retarder la partie.
+    this.populate();
+    if (this.local) {
+      const e = this.local.eye;
+      this.rig.eyeY = e.y;
+      this.rig.eyeR = this.local.radius - e.z;
+      const b = this.local.char.build;
+      this.rig.headY = b.chinY + 0.13;
     }
     this.rig.seatAngle = this.local?.angle ?? 0;
     for (const a of this.actors) {
@@ -147,6 +147,10 @@ export class Stage {
       a.char.snapHands();
     }
     this.renderer.shadowMap.needsUpdate = true;
+  }
+
+  private populate(): void {
+    void this.life?.populate(new Set(this.actors.map((a) => a.char.member.id)), this.quality === 'haute' ? 2 : this.quality === 'moyenne' ? 1 : 0);
   }
 
   /** Présente un personnage en pied devant la table ; null le retire. */
@@ -159,8 +163,9 @@ export class Stage {
       this.model = this.modelShadow = null;
       return;
     }
-    const at = this.rig.portrait ? new Vector3(0, 0, 1.85) : new Vector3(-1.0, 0, 1.6);
+    const at = new Vector3(0, 0, 3.55);
     this.rig.showcase.copy(at);
+    this.world.showcaseAt(at);
     this.rig.mode = 'showcase';
     const ch = await Character.create(who.id, who.outfit);
     if (token !== this.modelToken) return ch.dispose();
@@ -169,16 +174,73 @@ export class Stage {
     ch.root.position.copy(at);
     ch.castShadow = false;
     ch.setExpression({ smile: 0.6, brow: 0.2 });
+    this.nextIdle = 6;
     this.world.scene.add(ch.root);
     if (!this.modelShadow) {
       this.modelShadow = this.world.makeBlob(0.8, 0.75);
       this.world.scene.add(this.modelShadow);
     }
     this.modelShadow.position.set(at.x, 0.012, at.z);
-    ch.playEmote('saluer');
+    ch.playEmote(ch.member.signature?.emote ?? 'saluer');
   }
   turnShowcase(dx: number): void {
     this.modelYaw += dx;
+  }
+  /** Aperçu d'une émote dans l'écran de sélection. */
+  previewEmote(e: Emote): void {
+    this.model?.playEmote(e);
+    this.nextIdle = 9;
+  }
+  /** Oriente les compteurs vers le regard du joueur local, sans les tourner tout à fait. */
+  private orientCounters(): void {
+    const eye = this.local ? this.rigEye() : new Vector3(0, 1.3, 3);
+    this.actors.forEach((a, i) => {
+      const c = this.counters[i]!.root, p = c.position;
+      const toCentre = a.angle + Math.PI, toEye = Math.atan2(eye.x - p.x, eye.z - p.z);
+      c.rotation.y = a.local ? toEye : toCentre + angleDelta(toCentre, toEye) * 0.72;
+    });
+  }
+  private rigEye(): Vector3 {
+    const l = this.local!;
+    return new Vector3(Math.sin(l.angle) * (l.radius - l.eye.z), l.eye.y, Math.cos(l.angle) * (l.radius - l.eye.z));
+  }
+  /** Affiche plis faits et annonces ; renvoie vrai si un tambour tourne. */
+  setCounters(won: readonly number[], bids: readonly (number | null)[], instant = false): boolean {
+    let moved = false;
+    this.counters.forEach((c, i) => { moved = c.set(won[i] ?? 0, bids[i] ?? null, instant) || moved; });
+    return moved;
+  }
+  /** Jeton d'annonce d'un siège : il glisse de la main vers le tapis. */
+  placeBid(seat: number, label: string, suit: Suit | null, animate: boolean): void {
+    this.bidChips[seat]?.free();
+    const a = this.actors[seat]!;
+    const chip = new Chip(label, suit);
+    const k = this.actors.length > 4 ? 0.17 : 0.20;
+    const to = a.local ? a.tablePoint(0.50, 0.30, TABLE.height + 0.002) : a.tablePoint(0.66, -k, TABLE.height + 0.002);
+    const from = a.tablePoint(0.80, a.local ? 0.12 : 0.05, TABLE.height + 0.05);
+    chip.scale.setScalar(a.local ? 1.05 : 1.15);
+    chip.rotation.y = this.local?.angle ?? 0;
+    chip.position.copy(to);
+    this.world.scene.add(chip);
+    this.bidChips[seat] = chip;
+    if (!animate) return;
+    chip.position.copy(from);
+    chip.visible = false;
+    void this.tweens.run(0.42, (t) => {
+      chip.visible = true;
+      const e = ease.out(t);
+      chip.position.lerpVectors(from, to, e);
+      chip.position.y += Math.sin(Math.PI * Math.min(1, t * 1.4)) * 0.02 * (1 - t);
+      chip.rotation.y = (this.local?.angle ?? 0) + (1 - e) * 2.4;
+    }, 0.36);
+  }
+  /** Retire les jetons d'annonce, sauf celui de `keep`. */
+  clearBids(keep = -1): void {
+    this.bidChips.forEach((c, i) => {
+      if (i === keep) return;
+      c?.free();
+      this.bidChips[i] = null;
+    });
   }
 
   clearCast(): void {
@@ -191,9 +253,11 @@ export class Stage {
     }
     this.actors.length = 0;
     this.local = null;
-    for (const c of [this.barman, ...this.patrons]) c?.dispose();
-    this.barman = null;
-    this.patrons = [];
+    this.clearBids();
+    this.bidChips.length = 0;
+    for (const c of this.counters) c.dispose();
+    this.counters.length = 0;
+    this.rack?.hide();
     this.playerShadow?.removeFromParent();
     this.playerShadow = null;
   }
@@ -208,20 +272,21 @@ export class Stage {
     me.char.showHead(true);
     me.char.handGoals.L = me.char.handGoals.R = null;
     me.char.snapHands();
-    me.char.root.position.set(-1.95, 0, 2.45);
-    me.char.root.rotation.y = 2.35;
+    // Sous les portes du casino, face à la table.
+    me.char.root.position.set(0, 0, 4.75);
+    me.char.root.rotation.y = Math.PI;
     me.char.lookAt = null;
     this.playerShadow = this.world.makeBlob(0.8, 0.75);
     this.world.scene.add(this.playerShadow);
     const chair = this.world.chairs[me.seat]!;
-    placeAtSeat(chair.root, chair.angle, CHAIR_R + 0.42);
+    placeAtSeat(chair.root, chair.angle, me.radius + CHAIR_OUT);
     chair.root.rotation.y += 0.35;
     this.walking = true;
     this.canSit = false;
     this.rig.mode = 'walk';
     this.rig.seatBlend = 0;
     this.rig.recenter();
-    this.rig.walkYaw = -0.75;
+    this.rig.walkYaw = 0;
     this.rig.follow.copy(me.char.root.position);
     this.rig.cut();
   }
@@ -234,9 +299,9 @@ export class Stage {
     this.input.x = this.input.y = 0;
     const ch = me.char;
     const chair = this.world.chairs[me.seat]!;
-    const home = new Vector3(Math.sin(me.angle) * SEAT_R, 0, Math.cos(me.angle) * SEAT_R);
+    const home = new Vector3(Math.sin(me.angle) * me.radius, 0, Math.cos(me.angle) * me.radius);
     const side = ch.root.position.x * Math.cos(me.angle) - ch.root.position.z * Math.sin(me.angle) >= 0 ? 1 : -1;
-    const beside = me.tablePoint(1.22, side * 0.52, 0);
+    const beside = me.tablePoint(me.radius + 0.18, side * 0.62, 0);
     const go = async (to: Vector3, speed: number) => {
       const from = ch.root.position.clone();
       const d = from.distanceTo(to);
@@ -254,7 +319,7 @@ export class Stage {
     ch.speed = 0;
     const y0 = ch.root.rotation.y, y1 = me.angle + Math.PI;
     const c0 = chair.root.position.clone(), r0 = chair.root.rotation.y;
-    const c1 = new Vector3(Math.sin(me.angle) * CHAIR_R, 0, Math.cos(me.angle) * CHAIR_R);
+    const c1 = new Vector3(Math.sin(me.angle) * (me.radius + CHAIR_BACK), 0, Math.cos(me.angle) * (me.radius + CHAIR_BACK));
     void this.tweens.run(0.45, (k) => { ch.root.rotation.y = y0 + angleDelta(y0, y1) * ease.inOut(k); });
     onChair();
     void this.tweens.run(0.8, (k) => {
@@ -278,15 +343,41 @@ export class Stage {
     me.char.speed = 0;
     me.char.sit = me.char.sitTarget = 1;
     me.char.showHead(false);
-    placeAtSeat(me.char.root, me.angle, SEAT_R);
+    placeAtSeat(me.char.root, me.angle, me.radius);
     const chair = this.world.chairs[me.seat]!;
-    placeAtSeat(chair.root, chair.angle, CHAIR_R);
+    placeAtSeat(chair.root, chair.angle, me.radius + CHAIR_BACK);
     this.playerShadow?.removeFromParent();
     this.playerShadow = null;
     if (this.rig.mode !== 'seat') this.rig.cut();
     this.rig.mode = 'seat';
     this.rig.seatBlend = 1;
     this.rig.recenter();
+  }
+
+  /** Se lève et recule le fauteuil, avant de quitter la table. */
+  async standUp(onChair: () => void): Promise<void> {
+    const me = this.local;
+    if (!me || !me.seated) return;
+    this.cards.reset();
+    me.hand = [];
+    me.forehead = null;
+    me.char.busyHand = null;
+    me.right = me.left = null;
+    const chair = this.world.chairs[me.seat]!, a = me.angle, r0 = me.radius;
+    onChair();
+    this.rig.follow.copy(me.char.root.position);
+    this.rig.walkYaw = a;
+    this.rig.mode = 'walk';
+    const at = (o: { position: Vector3 }, r: number) => o.position.set(Math.sin(a) * r, 0, Math.cos(a) * r);
+    me.seated = false;
+    me.char.sitTarget = 0;
+    me.char.handGoals.L = me.char.handGoals.R = null;
+    await this.tweens.run(1.5, (k) => {
+      this.rig.seatBlend = 1 - k;
+      if (k > 0.3) me.char.showHead(true);
+      at(chair.root, r0 + CHAIR_BACK + 0.24 * ease.out(k));
+      at(me.char.root, r0 + 0.12 * ease.inOut(k));
+    });
   }
 
   private updateWalk(dt: number): void {
@@ -303,7 +394,7 @@ export class Stage {
     const p = ch.root.position;
     const before = p.clone();
     p.addScaledVector(this.velocity, dt);
-    collide(p, this.actors, this.local!);
+    collide(p, this.actors, this.local!, this.life?.obstacles() ?? []);
     const v = p.distanceTo(before) / Math.max(1e-4, dt);
     ch.speed = v > 0.08 ? Math.min(1.9, v) : 0;
     if (this.velocity.length() > 0.12) {
@@ -318,7 +409,7 @@ export class Stage {
     this.playerShadow?.position.set(p.x, 0.012, p.z);
     this.rig.follow.lerp(p, 1 - Math.exp(-12 * dt));
     const chair = this.world.chairs[this.local!.seat]!.root.position;
-    this.canSit = Math.hypot(chair.x - p.x, chair.z - p.z) < 1.05;
+    this.canSit = Math.hypot(chair.x - p.x, chair.z - p.z) < 1.15;
     ch.lookAt = this.canSit ? new Vector3(0, 1.05, 0) : null;
   }
 
@@ -326,6 +417,7 @@ export class Stage {
 
   setTurn(seat: number | null): void {
     this.turnSeat = seat;
+    this.counters.forEach((c, i) => c.setActive(i === seat));
   }
   setDealer(seat: number | null, animate: boolean): void {
     const chip = this.dealerChip;
@@ -333,7 +425,7 @@ export class Stage {
       chip.visible = false;
       return;
     }
-    const to = this.actors[seat]!.tablePoint(0.555, -0.27, TABLE.height + 0.0015);
+    const to = this.actors[seat]!.tablePoint(0.70, this.actors[seat]!.local ? -0.42 : 0.20, TABLE.height + 0.0015);
     const rot = this.local?.angle ?? 0;
     if (!animate || !chip.visible) {
       chip.position.copy(to);
@@ -348,18 +440,19 @@ export class Stage {
     });
   }
   setMedallion(suit: Suit | null, animate: boolean): void {
-    this.medallion.visible = suit !== null;
+    const m = this.medallion.root;
+    m.visible = suit !== null;
     if (suit === null) return;
-    this.medalFace.map?.dispose();
-    this.medalFace.map = medalTexture(suit);
-    this.medallion.position.set(0, TABLE.height + 0.001, 0);
-    this.medallion.rotation.y = this.local?.angle ?? 0;
+    this.medallion.set(suit);
+    m.position.set(0, TABLE.height + 0.001, 0);
+    m.rotation.y = this.local?.angle ?? 0;
+    m.scale.setScalar(1);
     if (animate) {
       void this.tweens.run(0.8, (k) => {
         const e = ease.out(k);
-        this.medallion.position.y = TABLE.height + 0.001 + (1 - e) * 0.35;
-        this.medallion.rotation.y = (this.local?.angle ?? 0) + (1 - e) * 9;
-        this.medallion.scale.setScalar(0.2 + 0.8 * e);
+        m.position.y = TABLE.height + 0.001 + (1 - e) * 0.35;
+        m.rotation.y = (this.local?.angle ?? 0) + (1 - e) * 9;
+        m.scale.setScalar(0.2 + 0.8 * e);
       });
     }
   }
@@ -373,15 +466,27 @@ export class Stage {
 
   // ————————————————————————————————————————————— Boucle de rendu
 
-  setQuality(q: Quality): void {
+  setQuality(q: Quality, shadows = true, bloom = true): void {
     this.auto = q === 'auto';
+    const old = this.quality;
+    this.wantShadows = shadows;
+    this.wantBloom = bloom;
     const coarse = matchMedia('(pointer: coarse)').matches;
     this.quality = q === 'auto' ? (coarse ? 'moyenne' : 'haute') : q;
     const dpr = window.devicePixelRatio || 1;
     this.maxRatio = this.quality === 'haute' ? Math.min(2, dpr) : this.quality === 'moyenne' ? Math.min(1.6, dpr) : Math.min(1, dpr);
     this.ratio = this.maxRatio;
-    this.world?.setShadowQuality(this.quality === 'haute' ? 2048 : this.quality === 'moyenne' ? 1024 : 512);
+    this.world?.setShadowQuality(!this.wantShadows ? 0 : this.quality === 'haute' ? 2048 : this.quality === 'moyenne' ? 1024 : 512);
     this.resize();
+    this.setupPost();
+    if (old !== this.quality && this.actors.length) this.populate();
+  }
+
+  private setupPost(): void {
+    this.post?.dispose();
+    this.post = null;
+    if (!this.world || !this.wantBloom || this.quality === 'basse') return;
+    this.post = new Post(this.renderer, this.world.scene, this.rig.camera, this.quality === 'haute' ? 4 : 2);
   }
 
   resize(): void {
@@ -389,6 +494,8 @@ export class Stage {
     this.renderer.setPixelRatio(this.ratio);
     this.renderer.setSize(w, h, false);
     this.rig.resize(w, h);
+    const d = this.renderer.getDrawingBufferSize(new Vector2());
+    this.post?.resize(d.x, d.y);
   }
 
   start(): void {
@@ -436,12 +543,17 @@ export class Stage {
     this.rig.update(dt);
     const view = this.localHandView();
     for (const a of this.actors) if (a.present) a.update(dt, a.local && a.seated ? view : null);
-    this.updateExtras(dt);
+    this.time += dt;
+    this.life?.update(dt, this.rig.camera);
+    this.world.animate(this.time);
+    this.updateModel(dt);
+    for (const c of this.counters) c.update(dt, this.time);
+    this.rack.update(dt, this.local?.angle ?? 0, this.rig.camera, this.canvas.clientHeight || innerHeight);
     const mat = this.turnGlow.material as MeshBasicMaterial;
     const a = this.turnSeat === null ? null : this.actors[this.turnSeat];
-    mat.opacity = damp(mat.opacity, a ? 0.34 + 0.10 * Math.sin(this.barTime * 3) : 0, 6, dt);
+    mat.opacity = damp(mat.opacity, a ? 0.22 + 0.07 * Math.sin(this.time * 3) : 0, 6, dt);
     if (a) {
-      const p = a.tablePoint(0.545, 0, TABLE.height + 0.0022);
+      const p = a.tablePoint(a.local ? 0.80 : 0.86, 0, TABLE.height + 0.0022);
       this.turnGlow.position.lerp(p, 1 - Math.exp(-9 * dt));
       this.turnGlow.rotation.set(-Math.PI / 2, a.angle, 0);
     }
@@ -457,39 +569,26 @@ export class Stage {
     };
   }
 
-  private updateExtras(dt: number): void {
-    this.barTime += dt;
-    const t = this.barTime;
-    const b = this.barman;
-    if (b) {
-      // Le barman essuie un verre en surveillant la salle.
-      const w = Math.sin(t * 3.2);
-      const pause = Math.sin(t * 0.23) > 0.75;
-      b.handGoals.L = goal([0.07, 1.13, 0.27], [-0.5, 0.75, 0.3], [0.1, -0.3, 1], 'fan', 0.4);
-      b.handGoals.R = pause ? goal([-0.2, 1.10, 0.24], [0.4, -0.1, 0.9], [0, 1, 0.1], 'rest', 0.5)
-        : goal([-0.045 + 0.02 * w, 1.17 + 0.018 * Math.cos(t * 3.2), 0.30], [0.7, 0.45, 0.4], [-0.3, 0.5, 0.8], 'pinch', 0.5);
-      b.lookAt = pause ? new Vector3(0, 1.0, 0) : new Vector3(b.root.position.x + Math.sin(t * 0.2) * 1.2, 1.15, -2.6);
-      b.root.position.x = 0.55 + Math.sin(t * 0.11) * 0.03;
-      b.setExpression({ smile: 0.3 });
-      b.update(dt);
+  private updateModel(dt: number): void {
+    const m = this.model;
+    if (!m) return;
+    m.root.rotation.y = this.modelYaw + Math.sin(this.time * 0.5) * 0.08;
+    m.lookAt = Math.abs(angleDelta(0, this.modelYaw)) < 0.9 ? this.rig.camera.position : null;
+    // Attente propre à chacun : son geste signature revient de temps en temps.
+    this.nextIdle -= dt;
+    if (this.nextIdle < 0 && !m.emoting) {
+      const own: Emote = m.member.signature?.emote ?? 'saluer';
+      const pool: Emote[] = [own, own, 'reflechir', 'rire', 'hausser'];
+      m.playEmote(pool[Math.floor(Math.random() * pool.length)]!);
+      this.nextIdle = 7 + Math.random() * 6;
     }
-    if (this.model) {
-      this.model.root.rotation.y = this.modelYaw + Math.sin(t * 0.5) * 0.08;
-      this.model.lookAt = Math.abs(angleDelta(0, this.modelYaw)) < 0.9 ? this.rig.camera.position : null;
-      this.model.update(dt);
-    }
-    for (const p of this.patrons) {
-      p.handGoals.R = goal([-0.12, 0.80 + 0.16 * Math.max(0, Math.sin(t * 0.35)) ** 6, 0.33], [0.3, 0.1, 0.95], [-0.5, 0.8, 0.1], 'pinch', 0.5);
-      p.handGoals.L = goal([0.2, 0.60, 0.30], [-0.35, -0.12, 0.93], [0, 1, 0.1], 'rest', 0.4);
-      p.lookAt = Math.sin(t * 0.17) > 0 ? new Vector3(0, 1.1, 0) : new Vector3(2.4, 0.9, 1.0);
-      p.setExpression({ smile: 0.4 });
-      p.update(dt);
-    }
+    m.update(dt);
   }
 
   render(): void {
     this.cards.sync();
-    this.renderer.render(this.world.scene, this.rig.camera);
+    if (this.post) this.post.render();
+    else this.renderer.render(this.world.scene, this.rig.camera);
   }
 }
 
@@ -501,7 +600,7 @@ export const angleDelta = (from: number, to: number): number => {
 };
 
 const BODY_R = 0.26;
-function collide(p: Vector3, actors: SeatActor[], me: SeatActor): void {
+function collide(p: Vector3, actors: SeatActor[], me: SeatActor, others: Vector3[]): void {
   const push = (cx: number, cz: number, r: number) => {
     const dx = p.x - cx, dz = p.z - cz, d = Math.hypot(dx, dz), m = r + BODY_R;
     if (d < m) {
@@ -522,73 +621,14 @@ function collide(p: Vector3, actors: SeatActor[], me: SeatActor): void {
     }
   }
   for (const a of actors) {
-    if (a === me) push(Math.sin(a.angle) * (CHAIR_R + 0.42), Math.cos(a.angle) * (CHAIR_R + 0.42), 0.26);
-    else push(Math.sin(a.angle) * 1.08, Math.cos(a.angle) * 1.08, 0.36);
+    const r = a === me ? a.radius + CHAIR_OUT : a.radius + 0.06;
+    push(Math.sin(a.angle) * r, Math.cos(a.angle) * r, a === me ? 0.27 : Math.max(0.36, a.char.build.girth * 0.8));
   }
+  for (const o of others) push(o.x, o.z, 0.24);
   p.x = clamp(p.x, -ROOM.x + 0.4, ROOM.x - 0.4);
-  p.z = clamp(p.z, -ROOM.z + 0.4, ROOM.z - 0.4);
-}
-
-function canvas(size: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
-  const c = document.createElement('canvas');
-  c.width = c.height = size;
-  return [c, c.getContext('2d')!];
-}
-function finish(c: HTMLCanvasElement): CanvasTexture {
-  const t = new CanvasTexture(c);
-  t.colorSpace = SRGBColorSpace;
-  t.anisotropy = 4;
-  t.center.set(0.5, 0.5);
-  return t;
-}
-function glowTexture(): CanvasTexture {
-  const [c, g] = canvas(128);
-  const gr = g.createRadialGradient(64, 64, 6, 64, 64, 64);
-  gr.addColorStop(0, 'rgba(255,255,255,0.9)');
-  gr.addColorStop(0.5, 'rgba(255,255,255,0.35)');
-  gr.addColorStop(1, 'rgba(255,255,255,0)');
-  g.fillStyle = gr;
-  g.fillRect(0, 0, 128, 128);
-  return finish(c);
-}
-function chipTexture(): CanvasTexture {
-  const [c, g] = canvas(256);
-  g.fillStyle = '#f3e7cb';
-  g.fillRect(0, 0, 256, 256);
-  g.strokeStyle = '#6d1425';
-  g.lineWidth = 12;
-  g.beginPath();
-  g.arc(128, 128, 98, 0, Math.PI * 2);
-  g.stroke();
-  g.fillStyle = '#6d1425';
-  g.font = '700 150px Jost, sans-serif';
-  g.textAlign = 'center';
-  g.textBaseline = 'middle';
-  g.fillText('D', 130, 138);
-  return finish(c);
-}
-function medalTexture(suit: Suit): CanvasTexture {
-  const [c, g] = canvas(256);
-  g.fillStyle = '#f6ead0';
-  g.fillRect(0, 0, 256, 256);
-  g.strokeStyle = '#b98a3e';
-  for (let i = 0; i < 40; i++) {
-    g.save();
-    g.translate(128, 128);
-    g.rotate((i / 40) * Math.PI * 2);
-    g.lineWidth = 3;
-    g.beginPath();
-    g.moveTo(0, -96);
-    g.lineTo(0, -114);
-    g.stroke();
-    g.restore();
-  }
-  g.lineWidth = 6;
-  g.beginPath();
-  g.arc(128, 128, 92, 0, Math.PI * 2);
-  g.stroke();
-  suitPath(g, suit, 128, 130, 126);
-  g.fillStyle = suitColor(suit);
-  g.fill();
-  return finish(c);
+  // L'embrasure des portes reste praticable, sur quelques pas.
+  if (p.z > ROOM.z - 0.4 && Math.abs(p.x) < 1.0) {
+    p.x = clamp(p.x, -0.72, 0.72);
+    p.z = Math.min(p.z, ROOM.z + 0.9);
+  } else p.z = clamp(p.z, -ROOM.z + 0.4, ROOM.z - 0.4);
 }

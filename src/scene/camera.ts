@@ -18,14 +18,21 @@ export class CameraRig {
   /** Cible du gros plan (adversaire consulté). */
   zoomTarget: Vector3 | null = null;
   blind = false;
+  /** Jetons d'annonce sur le tapis : le regard s'abaisse un peu. */
+  bidding = false;
   motion = true;
   seatAngle = 0;
+  /** Œil réel du personnage assis : hauteur, et distance au centre de la table. */
+  eyeY = 1.27;
+  eyeR = 1.06;
   /** 0 = troisième personne, 1 = vue assise. */
   seatBlend = 0;
 
   walkYaw = Math.PI;
   walkPitch = 0.18;
   readonly follow = new Vector3();
+  /** Hauteur de tête du personnage suivi. */
+  headY = 1.5;
 
   private time = 0;
   private aspect = 1;
@@ -50,7 +57,7 @@ export class CameraRig {
   look(dx: number, dy: number): void {
     if (this.mode === 'walk') {
       this.walkYaw -= dx;
-      this.walkPitch = clamp(this.walkPitch + dy, -0.15, 0.75);
+      this.walkPitch = clamp(this.walkPitch + dy, -0.22, 0.75);
     } else if (this.mode === 'seat') {
       const k = this.zoomTarget ? 0.5 : 1;
       this.yaw = clamp(this.yaw - dx * k, -1.75, 1.75);
@@ -69,8 +76,8 @@ export class CameraRig {
 
   /** Position de l'œil assis, dans le monde. */
   eye(out = new Vector3()): Vector3 {
-    const r = 0.985 - this.stanceNow.fwd;
-    return out.set(Math.sin(this.seatAngle) * r, 1.235 + this.stanceNow.up, Math.cos(this.seatAngle) * r);
+    const r = this.eyeR - this.stanceNow.fwd;
+    return out.set(Math.sin(this.seatAngle) * r, this.eyeY + this.stanceNow.up, Math.cos(this.seatAngle) * r);
   }
 
   update(dt: number): void {
@@ -82,10 +89,10 @@ export class CameraRig {
     // Posture assise, amortie séparément pour rester douce pendant le regard libre.
     const s = this.stanceNow;
     const port = this.portrait;
-    const base = this.stance === 'hand' ? { pitch: -0.66, fwd: -0.02, up: 0.01, fov: port ? 62 : 46 }
-      : this.stance === 'table' ? { pitch: -0.88, fwd: 0.34, up: 0.12, fov: port ? 60 : 44 }
-        : this.blind ? { pitch: port ? -0.24 : -0.27, fwd: 0, up: 0, fov: port ? 72 : 55 }
-          : { pitch: port ? -0.40 : -0.42, fwd: 0, up: 0, fov: port ? 74 : 56 };
+    const base = this.stance === 'hand' ? { pitch: -0.62, fwd: -0.01, up: 0.01, fov: port ? 62 : 44 }
+      : this.stance === 'table' ? { pitch: port ? -0.34 : -0.33, fwd: -0.14, up: 0.05, fov: port ? 72 : 57 }
+        : this.blind && !this.bidding ? { pitch: port ? -0.24 : -0.25, fwd: -0.10, up: 0.02, fov: port ? 72 : 57 }
+          : { pitch: port ? -0.40 : -0.40, fwd: -0.14, up: 0.04, fov: port ? 74 : 57 };
     for (const key of ['pitch', 'fwd', 'up', 'fov'] as const) s[key] = damp(s[key], base[key], 5.5, dt);
     this.sy = damp(this.sy, this.yaw, 14, dt);
     this.sp = damp(this.sp, this.pitch, 14, dt);
@@ -110,11 +117,11 @@ export class CameraRig {
     if (this.mode === 'menu') {
       const t = this.motion ? this.time * 0.045 : 0.4;
       const a = 0.35 + Math.sin(t) * 0.62;
-      const r = port ? 3.7 : 3.0;
-      wantPos.set(Math.sin(a) * r, 1.62 + 0.14 * Math.sin(t * 1.7), Math.cos(a) * r);
-      const look = new Vector3(port ? 0 : -0.42 * Math.cos(a), port ? 1.02 : 1.05, port ? 0 : 0.42 * Math.sin(a));
+      const r = port ? 4.6 : 4.2;
+      wantPos.set(Math.sin(a) * r, 1.78 + 0.16 * Math.sin(t * 1.7), Math.cos(a) * r);
+      const look = new Vector3(port ? 0 : -0.85 * Math.cos(a), port ? 1.25 : 1.28, port ? 0 : 0.85 * Math.sin(a));
       lookQuat(wantQ, wantPos, look);
-      wantFov = port ? 56 : 42;
+      wantFov = port ? 62 : 47;
       k = 2.5;
     } else if (this.mode === 'showcase') {
       const c = this.showcase, dist = port ? 2.15 : 2.3;
@@ -128,10 +135,10 @@ export class CameraRig {
     } else {
       // Troisième personne
       const tp = new Vector3(), tq = new Quaternion();
-      const head = this.follow.clone().add(new Vector3(0, 1.45, 0));
+      const head = this.follow.clone().add(new Vector3(0, this.headY, 0));
       const dir = new Vector3(Math.sin(this.walkYaw) * Math.cos(this.walkPitch), Math.sin(this.walkPitch), Math.cos(this.walkYaw) * Math.cos(this.walkPitch));
       const side = new Vector3(Math.cos(this.walkYaw), 0, -Math.sin(this.walkYaw)).multiplyScalar(port ? 0.12 : 0.46);
-      const dist = freeDistance(head, dir, port ? 2.5 : 2.15);
+      const dist = freeDistance(head, dir, port ? 2.9 : 2.6);
       tp.copy(head).addScaledVector(dir, dist).addScaledVector(side, Math.min(1, dist));
       tp.x = clamp(tp.x, -ROOM.x + 0.25, ROOM.x - 0.25);
       tp.z = clamp(tp.z, -ROOM.z + 0.25, ROOM.z - 0.25);

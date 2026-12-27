@@ -2,7 +2,8 @@ import type { Slot } from './skeleton';
 
 /** Textures procédurales du tissu, évaluées dans le shader des personnages. */
 export const PATTERN = {
-  plain: 0, skin: 1, hair: 2, weave: 3, pinstripe: 4, knit: 5, velvet: 6, eye: 7, dots: 8, satin: 9, tweed: 10, beads: 11,
+  plain: 0, skin: 1, hair: 2, weave: 3, pinstripe: 4, knit: 5, velvet: 6, eye: 7, satin: 8, tweed: 9, beads: 10, palms: 11,
+  floral: 12, bands: 13, shaved: 14, leather: 15, denim: 16,
 } as const;
 
 export interface Finish {
@@ -15,108 +16,149 @@ export interface Finish {
 }
 export type Palette = Partial<Record<Slot, Finish>>;
 
+/** Les quatre collections de tenues, communes à tous les personnages jouables. */
+export const COLLECTIONS = ['Soirée au casino', 'Ville moderne', 'Années 1920', 'Vacances tropicales'] as const;
+
 export interface Outfit {
   name: string;
   swatch: [string, string];
   palette: Palette;
+  /** Couleur des motifs imprimés, rayures et bandes. */
+  print?: number;
 }
+
+/** Gestes propres à un personnage. */
+export type Signature = 'biceps' | 'sourcil' | 'moustache' | 'clin' | 'lunettes';
+
 export interface CastMember {
   id: string;
   name: string;
   title: string;
+  /** Phrase de présentation dans le vestiaire. */
+  blurb: string;
   skin: number;
   lips: number;
   hair: number;
   brow?: number;
+  beard?: number;
   iris: number;
-  scale: number;
+  freckles?: number;
   /** Tempérament : modifie gestes et expressions. */
   mood: { energy: number; warmth: number };
+  /** Visage au repos. */
+  rest: { smile: number; brow: number; squint: number; skew: number; arch: number };
+  signature?: { emote: Signature; label: string };
+  /** Tenue par défaut : celle de la planche d'origine. */
+  outfit: number;
   outfits: Outfit[];
 }
 
-const gold: Finish = { color: 0xd9a852, rough: 0.28, metal: 1 };
-const silver: Finish = { color: 0xcfd3d8, rough: 0.25, metal: 1 };
-const white: Finish = { color: 0xf2ece0, rough: 0.72, rim: 0.25, pattern: 'weave' };
-const shoe = (color: number): Finish => ({ color, rough: 0.28 });
-const pearl: Finish = { color: 0xf5ead9, rough: 0.22, rim: 0.7 };
-const wool = (color: number, pattern: Finish['pattern'] = 'weave'): Finish => ({ color, rough: 0.85, rim: 0.45, pattern });
-const satin = (color: number): Finish => ({ color, rough: 0.36, rim: 0.7, pattern: 'satin' });
+const gold: Finish = { color: 0xe0a83e, rough: 0.24, metal: 1 };
+const cotton = (color: number): Finish => ({ color, rough: 0.78, rim: 0.25, pattern: 'weave' });
+const white = cotton(0xf1e9da);
+const shoe = (color: number): Finish => ({ color, rough: 0.30 });
+const wool = (color: number, pattern: Finish['pattern'] = 'weave'): Finish => ({ color, rough: 0.86, rim: 0.4, pattern });
+const satin = (color: number): Finish => ({ color, rough: 0.36, rim: 0.6, pattern: 'satin' });
 const velvet = (color: number): Finish => ({ color, rough: 0.92, rim: 1.0, pattern: 'velvet' });
+const leather = (color: number): Finish => ({ color, rough: 0.42, rim: 0.5, pattern: 'leather' });
+const knit = (color: number): Finish => ({ color, rough: 0.92, rim: 0.4, pattern: 'knit' });
+const print = (color: number, pattern: 'palms' | 'floral' | 'bands'): Finish => ({ color, rough: 0.74, rim: 0.3, pattern });
+const rubber = (color: number): Finish => ({ color, rough: 0.7 });
+const common: Palette = { gold, sole: rubber(0x1a1210), button: { color: 0x15110f, rough: 0.3 }, belt: leather(0x3a2013) };
 
 export const CAST: CastMember[] = [
   {
-    id: 'lea', name: 'Léa', title: 'La romancière', skin: 0xf0c4a4, lips: 0xb4283a, hair: 0x7a2c18, iris: 0x3f7f5a, scale: 0.975,
-    mood: { energy: 0.8, warmth: 0.9 },
+    id: 'bruno', name: 'Bruno', title: 'Le colosse', blurb: 'Des bras de docker, un sourire de vainqueur. Il annonce gros, et le fait savoir.',
+    skin: 0xdf9a6c, lips: 0xb5674f, hair: 0x3f2216, brow: 0x3a1c0f, iris: 0x4a2c17,
+    mood: { energy: 0.85, warmth: 0.35 }, rest: { smile: 0.45, brow: -0.12, squint: 0.15, skew: 0.6, arch: 0.25 },
+    signature: { emote: 'biceps', label: 'Gonfler les biceps' }, outfit: 0,
     outfits: [
-      { name: 'Émeraude', swatch: ['#0f5b4a', '#d9a852'], palette: { top: velvet(0x0d5545), topTrim: satin(0x0a3a32), shirt: satin(0xe8d9bd), trousers: wool(0x14332d), shoes: shoe(0x15100e), accent: satin(0xd2a24c), metal: gold, pearl } },
-      { name: 'Prune', swatch: ['#5a2348', '#e6c7b8'], palette: { top: velvet(0x561f45), topTrim: satin(0x371230), shirt: satin(0xeac9ba), trousers: wool(0x2b1527), shoes: shoe(0x150d13), accent: satin(0xc98aa0), metal: silver, pearl } },
-      { name: 'Ivoire', swatch: ['#e6d8bd', '#1c1c22'], palette: { top: wool(0xe0d1b4), topTrim: satin(0x1d1c22), shirt: satin(0x25242b), trousers: wool(0x23222a), shoes: shoe(0x111114), accent: satin(0x15151a), metal: gold, pearl } },
+      { name: 'Gilet grenat', swatch: ['#7a1a26', '#f1e9da'], palette: { ...common, shirt: white, top: velvet(0x571019), topTrim: satin(0x3a0a12), trousers: wool(0x2b2829), shoes: shoe(0x4a2412), sole: rubber(0x1f130d) } },
+      { name: 'Salle de sport', swatch: ['#23262c', '#c8323c'], palette: { ...common, top: knit(0x23262c), trousers: knit(0x4a4e56), accent: cotton(0xc8323c), shoes: leather(0xb92a35), sole: rubber(0xefe7d8) } },
+      { name: 'Parrain', swatch: ['#2c3040', '#a3202e'], print: 0x8d93a8, palette: { ...common, shirt: cotton(0x1d1a1e), top: wool(0x262a3a, 'pinstripe'), lapel: wool(0x20232f), tie: satin(0xa3202e), trousers: wool(0x262a3a, 'pinstripe'), accent: satin(0xefe3cb), shoes: shoe(0x15100e), hat: wool(0x262a35), hatBand: satin(0x0e0d10) } },
+      { name: 'Lagon', swatch: ['#d8542f', '#ffe9c4'], print: 0xffe9c4, palette: { ...common, top: print(0xcf4a2a, 'floral'), trousers: cotton(0xd9c39a), shoes: leather(0x6a3a1c), accent: cotton(0xf2c23a), accent2: cotton(0xe85a8a) } },
     ],
   },
   {
-    id: 'marcel', name: 'Marcel', title: 'Le croupier retraité', skin: 0xe8b08e, lips: 0xcf8872, hair: 0xd8d2c8, brow: 0xb9b2a6, iris: 0x4a6f92, scale: 0.985,
-    mood: { energy: 0.45, warmth: 1 },
+    id: 'victoria', name: 'Victoria', title: 'La stratège', blurb: 'Élégante, impassible. Un sourcil levé suffit à faire douter toute la table.',
+    skin: 0x985430, lips: 0x521019, hair: 0x1d110d, iris: 0x3a1f10,
+    mood: { energy: 0.35, warmth: 0.45 }, rest: { smile: 0.22, brow: 0.0, squint: 0.18, skew: 0.35, arch: 0.55 },
+    signature: { emote: 'sourcil', label: 'Applaudir lentement' }, outfit: 0,
     outfits: [
-      { name: 'Bordeaux', swatch: ['#6b1622', '#d9a852'], palette: { vest: satin(0x6b1420), shirt: white, tie: satin(0x23100f), trousers: wool(0x1d1a1e, 'pinstripe'), shoes: shoe(0x120d0b), accent: satin(0x1b1716), metal: gold } },
-      { name: 'Tabac', swatch: ['#7a4a22', '#e6d8bd'], palette: { vest: wool(0x74451f, 'tweed'), shirt: { ...white, color: 0xe9dcc0 }, tie: satin(0x27402f), trousers: wool(0x3a2a1e), shoes: shoe(0x2a170d), accent: satin(0x3c2313), metal: gold } },
-      { name: 'Nuit', swatch: ['#1a2744', '#cfd3d8'], palette: { vest: satin(0x182545), shirt: white, tie: satin(0xa87c31), trousers: wool(0x141724), shoes: shoe(0x0c0c10), accent: satin(0x101420), metal: silver } },
+      { name: 'Smoking ivoire', swatch: ['#f2ead9', '#121214'], palette: { ...common, shirt: white, top: wool(0xe9d6b6), lapel: satin(0x121114), tie: satin(0x0e0d10), trousers: wool(0x19181c), shoes: shoe(0x0b0a0c), accent2: { color: 0x7a1a26, rough: 0.2 } } },
+      { name: 'Rooftop', swatch: ['#1c1a20', '#d9a83a'], palette: { ...common, shirt: satin(0xd0982e), top: leather(0x1d1a20), topTrim: knit(0x151318), trousers: { color: 0x2c4468, rough: 0.9, rim: 0.3, pattern: 'denim' }, shoes: leather(0xefe7da), sole: rubber(0xf4eee2), accent2: { color: 0xc48a2a, rough: 0.2 } } },
+      { name: 'Charleston', swatch: ['#0c6a50', '#e0a83e'], print: 0xe0b86a, palette: { ...common, top: { color: 0x0b5e48, rough: 0.5, rim: 0.9, pattern: 'beads' }, topTrim: { color: 0xc79a48, rough: 0.4, rim: 0.8 }, accent: { color: 0xeadfca, rough: 0.2, rim: 0.7 }, accent2: satin(0x0a3a2e), shoes: shoe(0xb98a36) } },
+      { name: 'Riviera', swatch: ['#efb52c', '#f5efe2'], print: 0xd0641e, palette: { ...common, top: print(0xefb02a, 'floral'), trousers: cotton(0xf3ebdc), shoes: leather(0x8a5128), accent2: { color: 0xd84a34, rough: 0.2 } } },
     ],
   },
   {
-    id: 'ines', name: 'Inès', title: 'La chanteuse', skin: 0x8a5233, lips: 0x7d2230, hair: 0x1f120d, iris: 0x4b2a16, scale: 0.99,
-    mood: { energy: 1, warmth: 0.85 },
+    id: 'marcel', name: 'Marcel', title: 'Le vieux renard', blurb: 'Quarante ans de tapis vert et une moustache qui a tout vu. Il soupçonne tout le monde.',
+    skin: 0xe2946c, lips: 0xb8604c, hair: 0xefeae0, brow: 0xeae4d8, beard: 0xf2ede3, iris: 0x4c3a24,
+    mood: { energy: 0.4, warmth: 0.5 }, rest: { smile: -0.25, brow: -0.4, squint: 0.35, skew: 0, arch: 0.2 },
+    signature: { emote: 'moustache', label: 'Lisser la moustache' }, outfit: 2,
     outfits: [
-      { name: 'Safran', swatch: ['#d08a1f', '#1a1512'], palette: { top: velvet(0xc47d17), topTrim: satin(0x8a4f0c), shirt: { color: 0x19130f, rough: 0.9, rim: 0.4, pattern: 'knit' }, trousers: wool(0x1d1714), shoes: shoe(0x120d0a), metal: gold } },
-      { name: 'Corail', swatch: ['#c9503a', '#f0e2cc'], palette: { top: wool(0xc04a35), topTrim: satin(0x8d2c1e), shirt: { color: 0xeddcc2, rough: 0.9, rim: 0.4, pattern: 'knit' }, trousers: wool(0x5a1f18), shoes: shoe(0x1a0c09), metal: gold } },
-      { name: 'Paon', swatch: ['#0f5f73', '#d9a852'], palette: { top: velvet(0x0c566a), topTrim: satin(0x083745), shirt: { color: 0x10272f, rough: 0.9, rim: 0.4, pattern: 'knit' }, trousers: wool(0x0c2a34), shoes: shoe(0x0a1216), metal: gold } },
+      { name: 'Grand soir', swatch: ['#17161a', '#c89a3c'], palette: { ...common, shirt: white, top: wool(0x1a191d), topTrim: satin(0x5c4320), lapel: satin(0x0d0c0f), tie: satin(0x0d0c0f), trousers: wool(0x1a191d), accent: satin(0x9c1c2a), shoes: shoe(0x0c0b0d) } },
+      { name: 'Marché du samedi', swatch: ['#3f5a45', '#d9c7a0'], palette: { ...common, shirt: knit(0xd9c49a), top: { color: 0x35533f, rough: 0.6, rim: 0.4 }, trousers: { color: 0x4d5668, rough: 0.9, rim: 0.3, pattern: 'denim' }, shoes: leather(0xe9e1d2), sole: rubber(0xf0e9db), hat: wool(0x6a5a44, 'tweed') } },
+      { name: 'Bretelles', swatch: ['#ece0c4', '#7e1c26'], print: 0x8a6a50, palette: { ...common, shirt: cotton(0xe0cfae), accent: satin(0x5c121c), belt: leather(0x2e190d), trousers: wool(0x35241d, 'pinstripe'), shoes: shoe(0x5a2f17), button: { color: 0xcdb894, rough: 0.4 }, sole: rubber(0x25160e) } },
+      { name: 'Cap Ferret', swatch: ['#2f6f9e', '#f4e4bd'], print: 0xf4ead2, palette: { ...common, top: print(0x2b6a99, 'floral'), trousers: cotton(0xd3bd90), shoes: leather(0x7a4a26), hat: { color: 0xe6cf98, rough: 0.9, pattern: 'weave' }, hatBand: satin(0x7e1c26), button: { color: 0xf1e8d2, rough: 0.4 } } },
     ],
   },
   {
-    id: 'victor', name: 'Victor', title: 'Le dandy', skin: 0xe9bd9b, lips: 0xc8836f, hair: 0x17110f, iris: 0x5b4630, scale: 1.02,
-    mood: { energy: 0.5, warmth: 0.35 },
+    id: 'roxie', name: 'Roxie', title: 'La tête brûlée', blurb: 'Clin d’œil, baskets montantes et zéro prudence. Plus tu doutes, plus elle s’amuse.',
+    skin: 0xe9a47c, lips: 0xb8403a, hair: 0xc4410f, brow: 0x2c1611, iris: 0x4f8a3a, freckles: 1,
+    mood: { energy: 1, warmth: 0.85 }, rest: { smile: 0.75, brow: 0.2, squint: 0.05, skew: 0.35, arch: 0.35 },
+    signature: { emote: 'clin', label: 'Clin d’œil' }, outfit: 1,
     outfits: [
-      { name: 'Smoking', swatch: ['#15161c', '#f2ece0'], palette: { top: wool(0x17181f), topTrim: satin(0x0a0a0d), shirt: white, tie: satin(0x0c0c0f), trousers: wool(0x15161c), shoes: shoe(0x08080a), accent: satin(0xa31f2c), metal: gold } },
-      { name: 'Grenat', swatch: ['#6d1524', '#0d0c10'], palette: { top: velvet(0x64101f), topTrim: satin(0x0d0b0e), shirt: white, tie: satin(0x0c0c0f), trousers: wool(0x131216), shoes: shoe(0x08080a), accent: satin(0xe5d3a8), metal: gold } },
-      { name: 'Crème', swatch: ['#e4d6ba', '#15161c'], palette: { top: wool(0xdfd0b2), topTrim: satin(0xcdbb98), shirt: white, tie: satin(0x14141a), trousers: wool(0x17181f), shoes: shoe(0x0a0a0c), accent: satin(0x1f4a63), metal: gold } },
+      { name: 'Smoking prune', swatch: ['#5a2a78', '#f1e9da'], palette: { ...common, shirt: white, top: velvet(0x58276f), lapel: satin(0x24102f), tie: satin(0x17101c), trousers: wool(0x2a1a34), shoes: leather(0x5f2c80), sole: rubber(0xf0e8da), accent2: { color: 0x5f2c80, rough: 0.2 } } },
+      { name: 'Campus', swatch: ['#6a33a0', '#efe6d4'], print: 0xefe4cf, palette: { ...common, shirt: knit(0xe2cfac), top: wool(0x40215c), sleeve: leather(0xe0cba6), hair2: { color: 0x3a2a26, rough: 0.8, pattern: 'shaved' }, topTrim: print(0x40215c, 'bands'), trousers: wool(0x35313a), shoes: leather(0x4c2670), sole: rubber(0xf3ecde), accent2: { color: 0x6a33a0, rough: 0.2 } } },
+      { name: 'Garçonne', swatch: ['#8a5a30', '#f1e9da'], palette: { ...common, shirt: white, top: wool(0x86552c, 'tweed'), tie: satin(0x2c5a48), trousers: wool(0x4b3a2c, 'tweed'), shoes: shoe(0x4f2915), sole: rubber(0x21140d), accent2: { color: 0x9c2a2a, rough: 0.2 } } },
+      { name: 'Surf club', swatch: ['#18a08c', '#ffd24a'], print: 0xffd76a, palette: { ...common, shirt: knit(0xf2ead8), top: print(0x169684, 'floral'), trousers: { color: 0x5a82ac, rough: 0.9, rim: 0.3, pattern: 'denim' }, shoes: leather(0xb0703a), accent2: { color: 0xe8487a, rough: 0.4 } } },
     ],
   },
   {
-    id: 'zoe', name: 'Zoé', title: 'La prodige', skin: 0xf2cda8, lips: 0xc9525c, hair: 0x15131a, iris: 0x3b2418, scale: 0.955,
-    mood: { energy: 1, warmth: 0.95 },
+    id: 'tony', name: 'Tony', title: 'Le flambeur', blurb: 'Lunettes ambrées et éclats de rire. Impossible de savoir s’il bluffe ou s’il plane.',
+    skin: 0xd58a58, lips: 0xa8523e, hair: 0x1d1716, beard: 0x1b1411, iris: 0x5a3414,
+    mood: { energy: 0.95, warmth: 0.8 }, rest: { smile: 0.85, brow: 0.25, squint: 0.1, skew: 0.1, arch: 0.1 },
+    signature: { emote: 'lunettes', label: 'Ajuster ses lunettes' }, outfit: 3,
     outfits: [
-      { name: 'Pavot', swatch: ['#b3202c', '#e9b44c'], palette: { top: { color: 0xb01d2a, rough: 0.7, rim: 0.5, pattern: 'dots' }, topTrim: satin(0x7d0f1a), accent: satin(0xe2a83c), trousers: wool(0x22161a), shoes: shoe(0x150b0d), metal: gold } },
-      { name: 'Glycine', swatch: ['#8a7bc0', '#f0e2cc'], palette: { top: { color: 0x7d6cb5, rough: 0.7, rim: 0.5, pattern: 'dots' }, topTrim: satin(0x4d3f86), accent: satin(0xf0dfc4), trousers: wool(0x2a2440), shoes: shoe(0x14101f), metal: silver } },
-      { name: 'Menthe', swatch: ['#6fb59a', '#e06a4e'], palette: { top: { color: 0x5fa88c, rough: 0.7, rim: 0.5, pattern: 'dots' }, topTrim: satin(0x2f6b57), accent: satin(0xd95f43), trousers: wool(0x1f3a33), shoes: shoe(0x0f1a17), metal: gold } },
+      { name: 'Maître de cérémonie', swatch: ['#efe6d2', '#8a1c28'], palette: { ...common, shirt: white, top: wool(0xefe4cc), lapel: satin(0xe6d8ba), tie: satin(0x8a1c28), trousers: wool(0x1b1a1e), accent: satin(0x8a1c28), shoes: shoe(0x0f0c0b) } },
+      { name: 'Survêt’', swatch: ['#0f7f7c', '#f3ecde'], print: 0xf3ecde, palette: { ...common, shirt: knit(0xf0e8d8), top: satin(0x0e7672), topTrim: print(0x0b5a58, 'bands'), accent: cotton(0xf3ecde), trousers: satin(0x0e7672), shoes: leather(0xefe7d8), sole: rubber(0xd9a03a) } },
+      { name: 'Deauville', swatch: ['#e8d8b2', '#6b4425'], palette: { ...common, shirt: cotton(0xdfe6e6), top: wool(0xe2d1a8), lapel: wool(0xd8c597), topTrim: wool(0x6a4426, 'tweed'), tie: satin(0x1f5a58), trousers: wool(0xe2d1a8), shoes: shoe(0x7a4622), sole: rubber(0x2a170d), hat: { color: 0xe9d8a8, rough: 0.85, pattern: 'weave' }, hatBand: satin(0x1f5a58) } },
+      { name: 'Palmiers', swatch: ['#0e7f86', '#d9a441'], print: 0xdba338, palette: { ...common, shirt: knit(0xf4eee2), top: print(0x0d7480, 'palms'), trousers: cotton(0xd6be93), shoes: leather(0x6e3b1c), sole: rubber(0x2a170d), button: { color: 0xe8d9b4, rough: 0.4 } } },
     ],
   },
   {
-    id: 'omar', name: 'Omar', title: 'Le capitaine', skin: 0x9c6240, lips: 0x8a4a3c, hair: 0x120c0a, iris: 0x3a2214, scale: 1.03,
-    mood: { energy: 0.4, warmth: 0.7 },
-    outfits: [
-      { name: 'Marine', swatch: ['#1c2b4a', '#e6d8bd'], palette: { top: wool(0x1a2948), topTrim: wool(0x15213c), shirt: { color: 0xe3d4b6, rough: 0.92, rim: 0.4, pattern: 'knit' }, trousers: wool(0x262a35), shoes: shoe(0x1a100a), accent: satin(0xd6a344), metal: gold } },
-      { name: 'Camel', swatch: ['#a9743c', '#1b1a1d'], palette: { top: wool(0xa36d36, 'tweed'), topTrim: wool(0x8a5a2b), shirt: { color: 0x1c1b1f, rough: 0.92, rim: 0.4, pattern: 'knit' }, trousers: wool(0x2b2420), shoes: shoe(0x23130a), accent: satin(0x20424f), metal: gold } },
-      { name: 'Forêt', swatch: ['#27452f', '#b5532f'], palette: { top: wool(0x25422d, 'tweed'), topTrim: wool(0x1b3222), shirt: { color: 0xa64a28, rough: 0.92, rim: 0.4, pattern: 'knit' }, trousers: wool(0x2c251e), shoes: shoe(0x24140b), accent: satin(0xe2c78f), metal: gold } },
-    ],
+    id: 'armand', name: 'Armand', title: 'L’habitué', blurb: 'Il occupe la sixième chaise depuis toujours.',
+    skin: 0xdba27e, lips: 0xa86a56, hair: 0x2a2220, beard: 0x2f2624, iris: 0x4a3520,
+    mood: { energy: 0.45, warmth: 0.6 }, rest: { smile: 0.1, brow: 0, squint: 0.1, skew: 0, arch: 0 }, outfit: 0,
+    outfits: [{ name: 'Costume ardoise', swatch: ['#2f3a46', '#d9a852'], print: 0x8fa0b0, palette: { ...common, shirt: white, top: wool(0x2c3743, 'pinstripe'), lapel: wool(0x27313c), tie: satin(0xb07a2a), trousers: wool(0x2c3743, 'pinstripe'), accent: satin(0xe5d3a8), shoes: shoe(0x120e0c) } }],
+  },
+];
+/** Personnages que l'on peut incarner. */
+export const PLAYABLE = CAST.filter((c) => c.signature);
+
+/** Le personnel et la clientèle du salon, qui ne s'assoient jamais à la table principale. */
+export const EXTRAS: CastMember[] = [
+  {
+    id: 'lucien', name: 'Lucien', title: 'Le barman', blurb: '', skin: 0xe0a985, lips: 0xb07060, hair: 0x2a1a12, beard: 0x2a1a12, iris: 0x3b2a1c,
+    mood: { energy: 0.6, warmth: 0.9 }, rest: { smile: 0.4, brow: 0.1, squint: 0, skew: 0, arch: 0 }, outfit: 0,
+    outfits: [{ name: 'Service', swatch: ['#0c5a44', '#fff'], palette: { ...common, shirt: white, top: satin(0x0c4a39), tie: satin(0x0d0c0f), trousers: wool(0x18171b), shoes: shoe(0x0e0c0b) } }],
   },
   {
-    id: 'hugo', name: 'Hugo', title: 'Le reporter', skin: 0xf0c09a, lips: 0xd58d76, hair: 0xa2622c, iris: 0x4f86a8, scale: 1.0,
-    mood: { energy: 0.9, warmth: 0.75 },
-    outfits: [
-      { name: 'Reportage', swatch: ['#8a6b45', '#5a1f22'], palette: { shirt: { color: 0xcfd9e0, rough: 0.75, rim: 0.3, pattern: 'pinstripe' }, hat: { color: 0x7a5d3b, rough: 0.92, rim: 0.7, pattern: 'velvet' }, hatBand: satin(0x2a1b12), tie: satin(0x6a1c22), accent: satin(0x3b2415), trousers: wool(0x5a4630, 'tweed'), shoes: shoe(0x2f1a0e), metal: gold } },
-      { name: 'Ardoise', swatch: ['#4c5866', '#d9a852'], palette: { shirt: white, hat: { color: 0x47525f, rough: 0.92, rim: 0.7, pattern: 'velvet' }, hatBand: satin(0x14171c), tie: satin(0xc9952f), accent: satin(0x1a1d24), trousers: wool(0x343c47, 'pinstripe'), shoes: shoe(0x121317), metal: silver } },
-      { name: 'Olive', swatch: ['#5e6235', '#e6d8bd'], palette: { shirt: { ...white, color: 0xe8dabc }, hat: { color: 0x565a30, rough: 0.92, rim: 0.7, pattern: 'velvet' }, hatBand: satin(0x23240f), tie: satin(0x7b3a1a), accent: satin(0x4a2c17), trousers: wool(0x3f4027), shoes: shoe(0x2a180c), metal: gold } },
-    ],
+    id: 'gaston', name: 'Gaston', title: 'Le notaire', blurb: '', skin: 0xeab596, lips: 0xb8705c, hair: 0xb9b0a4, iris: 0x4d6f8a,
+    mood: { energy: 0.4, warmth: 0.8 }, rest: { smile: 0.3, brow: 0.2, squint: 0, skew: 0, arch: 0 }, outfit: 0,
+    outfits: [{ name: 'Smoking', swatch: ['#1b1a1e', '#fff'], palette: { ...common, shirt: white, top: wool(0x1d1c20), lapel: satin(0x0e0d10), tie: satin(0x0e0d10), trousers: wool(0x1d1c20), accent: satin(0xefe3cb), shoes: shoe(0x0e0c0b) } }],
   },
   {
-    id: 'colette', name: 'Colette', title: 'La mécène', skin: 0xf3cfb6, lips: 0x9c1f33, hair: 0xe3ddd6, brow: 0x9a8f86, iris: 0x5a7f9c, scale: 0.97,
-    mood: { energy: 0.35, warmth: 0.6 },
-    outfits: [
-      { name: 'Minuit', swatch: ['#1b2350', '#f5ead9'], palette: { top: { color: 0x1a2456, rough: 0.5, rim: 0.9, pattern: 'beads' }, accent: satin(0x141a3e), shoes: shoe(0x0c0f22), metal: silver, pearl } },
-      { name: 'Champagne', swatch: ['#c9a36b', '#fff3df'], palette: { top: { color: 0xb98f57, rough: 0.5, rim: 0.9, pattern: 'beads' }, accent: satin(0xe8d5b4), shoes: shoe(0x4a341c), metal: gold, pearl } },
-      { name: 'Rubis', swatch: ['#7d1230', '#d9a852'], palette: { top: { color: 0x780f2c, rough: 0.5, rim: 0.9, pattern: 'beads' }, accent: satin(0x2a0a14), shoes: shoe(0x1d070e), metal: gold, pearl } },
-    ],
+    id: 'colette', name: 'Colette', title: 'La mécène', blurb: '', skin: 0xf0c3a4, lips: 0x9c1f2c, hair: 0x2b1712, iris: 0x5a7f4c,
+    mood: { energy: 0.5, warmth: 0.7 }, rest: { smile: 0.4, brow: 0.2, squint: 0, skew: 0.2, arch: 0.2 }, outfit: 0,
+    outfits: [{ name: 'Robe rubis', swatch: ['#8a1426', '#e0a83e'], palette: { ...common, top: satin(0x8c1527), accent: gold, accent2: { color: 0x9c1f2c, rough: 0.2 }, shoes: shoe(0x7a1220) } }],
+  },
+  {
+    id: 'odette', name: 'Odette', title: 'La chanteuse', blurb: '', skin: 0xf3c8aa, lips: 0xb8323c, hair: 0xd8a24a, brow: 0x9a6a2c, iris: 0x4a7f9c,
+    mood: { energy: 0.8, warmth: 0.9 }, rest: { smile: 0.6, brow: 0.3, squint: 0, skew: 0, arch: 0 }, outfit: 0,
+    outfits: [{ name: 'Robe émeraude', swatch: ['#0d5f4a', '#e0a83e'], print: 0xe0b86a, palette: { ...common, top: { color: 0x0b5a45, rough: 0.5, rim: 0.9, pattern: 'beads' }, accent: gold, accent2: { color: 0xb8323c, rough: 0.2 }, shoes: shoe(0xb98a36) } }],
   },
 ];
 
-export const castById = (id: string): CastMember => CAST.find((c) => c.id === id) ?? CAST[0]!;
+export const castById = (id: string): CastMember => CAST.find((c) => c.id === id) ?? EXTRAS.find((c) => c.id === id) ?? CAST[0]!;

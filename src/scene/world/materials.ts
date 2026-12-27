@@ -6,16 +6,18 @@ import type { MatKey } from './geo';
 
 const TEXTURED: Partial<Record<MatKey, string>> = {
   walnut: 'walnut', parquet: 'parquet', wallpaper: 'wallpaper', marble: 'marble', carpet: 'carpet', city: 'city',
-  poster1: 'poster1', poster2: 'poster2', poster3: 'poster3', roulette: 'roulette', betting: 'betting',
   velvet: 'fabric', fabric: 'fabric',
 };
 const PARAMS: Record<MatKey, { rough: number; metal?: number; env?: number }> = {
-  walnut: { rough: 0.36, env: 0.8 }, parquet: { rough: 0.32, env: 0.9 }, wallpaper: { rough: 0.62, env: 0.5 }, marble: { rough: 0.12, env: 1 },
-  carpet: { rough: 1, env: 0.1 }, city: { rough: 1 }, poster1: { rough: 0.35, env: 0.5 }, poster2: { rough: 0.35, env: 0.5 }, poster3: { rough: 0.35, env: 0.5 },
-  roulette: { rough: 0.3 }, betting: { rough: 1, env: 0.1 }, plaster: { rough: 0.8, env: 0.3 }, brass: { rough: 0.27, metal: 1, env: 1.25 },
+  walnut: { rough: 0.36, env: 0.8 }, parquet: { rough: 0.30, env: 0.6 }, wallpaper: { rough: 0.62, env: 0.5 }, marble: { rough: 0.16, env: 0.6 },
+  carpet: { rough: 1, env: 0.1 }, city: { rough: 1 },
+  plaster: { rough: 0.8, env: 0.3 }, brass: { rough: 0.27, metal: 0.85, env: 1.9 },
   velvet: { rough: 0.95, env: 0.4 }, fabric: { rough: 1, env: 0.1 }, glow: { rough: 1 }, bottle: { rough: 0.08, env: 1.6 },
   mirror: { rough: 0.06, metal: 1, env: 1 }, leaf: { rough: 0.5, env: 0.6 }, lacquer: { rough: 0.22, env: 1 },
 };
+
+/** Étalonnage du décor : verts et rouges profonds, la table reste le point le plus clair. */
+const GRADE: Partial<Record<MatKey, number>> = { carpet: 0.58, velvet: 0.74, wallpaper: 0.74, parquet: 0.9 };
 
 export type TextureSet = Partial<Record<string, Texture>>;
 
@@ -43,6 +45,7 @@ const specularOnly = ShaderChunk.lights_fragment_maps.replace(/iblIrradiance \+=
 /** Matériau du décor : lumière lue dans les sommets, reflets de l'environnement. */
 export function staticMaterial(key: MatKey, tex: TextureSet): MeshStandardMaterial {
   const m = baseMaterial(key, tex);
+  m.color.multiplyScalar(GRADE[key] ?? 1);
   m.onBeforeCompile = (s: WebGLProgramParametersWithUniforms) => {
     s.vertexShader = s.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 aLight; varying vec3 vLight;')
@@ -101,7 +104,7 @@ export function feltTexture(color: string, tex: TextureSet, size = 1024): Canvas
     g.globalCompositeOperation = 'source-over';
   }
   const grad = g.createRadialGradient(R, R, R * 0.2, R, R, R);
-  grad.addColorStop(0, 'rgba(255,255,220,0.06)');
+  grad.addColorStop(0, 'rgba(255,255,220,0.05)');
   grad.addColorStop(1, 'rgba(0,0,0,0.30)');
   g.fillStyle = grad;
   g.fillRect(0, 0, size, size);
@@ -115,36 +118,26 @@ export function feltTexture(color: string, tex: TextureSet, size = 1024): Canvas
     g.stroke();
   };
   ring(0.955, 3);
-  ring(0.935, 1.4);
-  ring(0.60, 1.6);
-  ring(0.585, 3);
-  // Frise d'éventails entre deux filets
-  g.lineWidth = 1.5 * size / 1024;
-  for (let i = 0; i < 36; i++) {
+  ring(0.93, 1.4);
+  ring(0.30, 1.4);
+  ring(0.288, 2.4);
+  // Quatre petits éventails discrets aux points cardinaux, comme un tapis de casino ancien.
+  g.strokeStyle = 'rgba(222,178,98,0.34)';
+  g.lineWidth = 1.7 * size / 1024;
+  for (let i = 0; i < 8; i++) {
     g.save();
-    g.rotate((i / 36) * Math.PI * 2);
-    g.translate(0, -0.585 * R);
-    for (const r of [0.05, 0.036]) {
+    g.rotate(((i + 0.5) / 8) * Math.PI * 2);
+    g.translate(0, -0.31 * R);
+    const L = 0.13 * R;
+    for (let k = -4; k <= 4; k++) {
+      const a = k * 0.13;
       g.beginPath();
-      g.arc(0, 0, r * R, Math.PI, 0);
+      g.moveTo(Math.sin(a) * L * 0.2, -Math.cos(a) * L * 0.2);
+      g.lineTo(Math.sin(a) * L, -Math.cos(a) * L);
       g.stroke();
     }
-    for (let k = -2; k <= 2; k++) {
-      g.beginPath();
-      g.moveTo(0, 0);
-      g.lineTo(Math.sin(k * 0.55) * 0.036 * R, -Math.cos(k * 0.55) * 0.036 * R);
-      g.stroke();
-    }
-    g.restore();
-  }
-  // Soleil central très discret
-  g.strokeStyle = 'rgba(222,178,98,0.20)';
-  for (let i = 0; i < 48; i++) {
-    g.save();
-    g.rotate((i / 48) * Math.PI * 2);
     g.beginPath();
-    g.moveTo(0, -0.16 * R);
-    g.lineTo(0, -(i % 2 ? 0.44 : 0.53) * R);
+    g.arc(0, 0, L, -Math.PI / 2 - 0.52, -Math.PI / 2 + 0.52);
     g.stroke();
     g.restore();
   }
