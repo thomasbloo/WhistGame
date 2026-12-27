@@ -2,6 +2,7 @@ import {
   AdditiveBlending, BoxGeometry, BufferGeometry, CanvasTexture, Color, CylinderGeometry, Float32BufferAttribute, Group, MathUtils, Mesh, MeshBasicMaterial,
   MeshStandardMaterial, PlaneGeometry, SRGBColorSpace, TorusGeometry, Vector3, type Material, type Object3D, type PerspectiveCamera,
 } from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Suit } from '../engine/cards';
 import { suitColor, suitPath } from './cards/faces';
 import { TABLE } from './world/room';
@@ -362,34 +363,27 @@ export class Counter {
   constructor() {
     const body = new MeshStandardMaterial({ color: 0x121216, roughness: 0.32, envMapIntensity: 0.9 });
     this.frame = brass.clone();
-    const add = (g: BufferGeometry, m: Material, x: number, y: number, z: number, rx = 0) => {
-      const o = new Mesh(g, m);
-      o.position.set(x, y, z);
-      o.rotation.x = rx;
-      o.castShadow = o.receiveShadow = true;
-      this.root.add(o);
-      return o;
-    };
-    const tilt = -0.42, W = 0.176;
-    add(new BoxGeometry(W + 0.020, 0.010, 0.062), this.frame, 0, 0.005, 0);
+    // Pièces fixes fusionnées par matière : deux dessins par compteur au lieu de vingt.
     const head = new Group();
     head.position.set(0, 0.048, -0.002);
-    head.rotation.x = tilt;
+    head.rotation.x = -0.42;
+    head.updateMatrix();
     this.root.add(head);
-    const part = (g: BufferGeometry, m: Material, x: number, y: number, z: number, rz = 0) => {
-      const o = new Mesh(g, m);
-      o.position.set(x, y, z);
-      o.rotation.z = rz;
-      o.castShadow = true;
-      head.add(o);
-      return o;
-    };
-    part(new BoxGeometry(W, 0.078, 0.022), body, 0, 0, -0.008);
+    const W = 0.176, metal: BufferGeometry[] = [], black: BufferGeometry[] = [];
+    const part = (to: BufferGeometry[], w: number, hh: number, d: number, x: number, y: number, z: number, rz = 0) =>
+      to.push(new BoxGeometry(w, hh, d).rotateZ(rz).translate(x, y, z).applyMatrix4(head.matrix));
+    metal.push(new BoxGeometry(W + 0.020, 0.010, 0.062).translate(0, 0.005, 0));
+    part(black, W, 0.078, 0.022, 0, 0, -0.008);
     // Cadre de laiton, éventail au sommet, barre de séparation
-    for (const y of [-0.040, 0.040]) part(new BoxGeometry(W + 0.012, 0.007, 0.030), this.frame, 0, y, -0.006);
-    for (const x of [-1, 1]) part(new BoxGeometry(0.007, 0.082, 0.030), this.frame, x * (W / 2 + 0.003), 0, -0.006);
-    part(new BoxGeometry(0.0055, 0.058, 0.006), this.frame, 0, 0, 0.006, -0.42);
-    for (let i = -3; i <= 3; i++) part(new BoxGeometry(0.004, 0.020 - Math.abs(i) * 0.002, 0.006), this.frame, i * 0.0065, 0.052 - Math.abs(i) * 0.002, -0.006, -i * 0.26);
+    for (const y of [-0.040, 0.040]) part(metal, W + 0.012, 0.007, 0.030, 0, y, -0.006);
+    for (const x of [-1, 1]) part(metal, 0.007, 0.082, 0.030, x * (W / 2 + 0.003), 0, -0.006);
+    part(metal, 0.0055, 0.058, 0.006, 0, 0, 0.006, -0.42);
+    for (let i = -3; i <= 3; i++) part(metal, 0.004, 0.020 - Math.abs(i) * 0.002, 0.006, i * 0.0065, 0.052 - Math.abs(i) * 0.002, -0.006, -i * 0.26);
+    for (const [list, m] of [[metal, this.frame], [black, body]] as const) {
+      const o = new Mesh(mergeGeometries(list), m);
+      o.castShadow = o.receiveShadow = true;
+      this.root.add(o);
+    }
     this.won = new Drum(0.064, 0.064);
     this.bid = new Drum(0.064, 0.064);
     this.won.mesh.position.set(-0.044, 0, 0.0085);

@@ -94,7 +94,7 @@ export class CameraRig {
     const base = this.stance === 'hand' ? { pitch: -0.62, fwd: -0.01, up: 0.01, fov: port ? 62 : 44 }
       : this.stance === 'table' ? { pitch: port ? -0.34 : -0.33, fwd: -0.14, up: 0.05, fov: port ? 72 : 57 }
         : this.blind ? { pitch: port ? -0.20 : -0.17, fwd: -0.14, up: 0.02, fov: port ? 74 : 62 }
-          : { pitch: port ? -0.40 : -0.40, fwd: -0.14, up: 0.04, fov: port ? 80 : 57 };
+          : { pitch: port ? -0.40 : -0.365, fwd: -0.14, up: 0.04, fov: port ? 80 : 57 };
     for (const key of ['pitch', 'fwd', 'up', 'fov'] as const) s[key] = damp(s[key], base[key], 5.5, dt);
     this.sy = damp(this.sy, this.yaw, 14, dt);
     this.sp = damp(this.sp, this.pitch, 14, dt);

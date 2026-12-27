@@ -212,6 +212,10 @@ export class Character {
     this.root.removeFromParent();
   }
 
+  /** Apport des appliques murales, de 0 (sous le lustre) à 0,5 environ (au bord de la salle). */
+  set ambient(v: number) {
+    (this.model.material.userData.ambient as { value: number }).value = v;
+  }
   set castShadow(on: boolean) {
     this.model.mesh.castShadow = on;
   }

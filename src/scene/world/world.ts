@@ -104,7 +104,10 @@ export class World {
 
   private addLive(geo: Geo, parent: Group, table: boolean): void {
     for (const [key, g] of geo.groups) {
-      const mesh = new Mesh(toGeometry(g), liveMaterial(key as MatKey, this.textures));
+      const material = liveMaterial(key as MatKey, this.textures);
+      // Sous le lustre, un bord trop poli éblouirait et noierait le compteur d'en face.
+      if (table) material.roughness = Math.max(0.58, material.roughness);
+      const mesh = new Mesh(toGeometry(g), material);
       mesh.receiveShadow = true;
       mesh.castShadow = table && key !== 'carpet';
       if (key === 'carpet') this.felt = mesh;

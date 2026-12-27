@@ -129,7 +129,7 @@ export class SeatActor {
     if (this.local && v) {
       const lead = this.focus ?? this.selected;
       this.focusNow = damp(this.focusNow, lead ?? (n - 1) / 2, 12, dt);
-      const open = v.stance === 'hand' ? 1 : 0.94;
+      const open = v.portrait ? 0.96 : v.stance === 'hand' ? 0.80 : v.stance === 'table' ? 0.74 : 0.94;
       const avail = Math.max(0.05, Math.min(0.64, v.width * 0.95) * open - CARD_W);
       const strip = v.portrait ? 0.0215 : 0.027;
       const natural = Math.min(CARD_W * 0.66, avail / Math.max(1, n - 1));

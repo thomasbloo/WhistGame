@@ -172,7 +172,10 @@ function characterMaterial(member: CastMember, outfit: number, face: FaceAnchors
     uSkin: { value: new Color(member.skin) },
     uFreckle: { value: member.freckles ?? 0 },
     uArm: { value: new Vector2(build.shoulder[0], build.shoulder[1]) },
+    /** Lumière chaude des appliques, pour qui se tient loin du lustre. */
+    uAmbient: { value: 0 },
   };
+  m.userData.ambient = uniforms.uAmbient;
   m.onBeforeCompile = (s: WebGLProgramParametersWithUniforms) => {
     Object.assign(s.uniforms, uniforms);
     s.vertexShader = s.vertexShader
@@ -184,7 +187,7 @@ function characterMaterial(member: CastMember, outfit: number, face: FaceAnchors
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>
         varying vec4 vCol; varying vec4 vMat; varying vec2 vTint; varying vec3 vRest;
-        uniform vec4 uEye; uniform vec3 uIris; uniform vec3 uPrint; uniform vec3 uSkin; uniform float uFreckle; uniform vec2 uArm;
+        uniform vec4 uEye; uniform vec3 uIris; uniform vec3 uPrint; uniform vec3 uSkin; uniform float uFreckle; uniform float uAmbient; uniform vec2 uArm;
         // Coordonnées du tissu en mètres : autour du buste, ou le long des manches.
         vec2 clothUv(vec3 p){
           float u = (abs(p.x) - uArm.x) * 0.643 - (p.y - uArm.y) * 0.766;
@@ -304,6 +307,8 @@ function characterMaterial(member: CastMember, outfit: number, face: FaceAnchors
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = metal;')
       .replace('#include <aomap_fragment>', `
         float aoI = mix(0.28, 1.0, gAo);
+        float upward = 0.65 + 0.35 * dot(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz));
+        reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1.0, 0.80, 0.58) * uAmbient * upward;
         reflectedLight.indirectDiffuse *= aoI;
         reflectedLight.indirectSpecular *= aoI * aoI;
         reflectedLight.directDiffuse *= mix(0.55, 1.0, gAo);
@@ -316,6 +321,6 @@ function characterMaterial(member: CastMember, outfit: number, face: FaceAnchors
         if (pat == 1) outgoingLight += vec3(0.10, 0.022, 0.010) * diffuseColor.r * (reflectedLight.directDiffuse.r + reflectedLight.indirectDiffuse.r) * (0.5 + fr) * 2.2;
         #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => 'whist-character-2';
+  m.customProgramCacheKey = () => 'whist-character-3';
   return m;
 }

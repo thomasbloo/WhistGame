@@ -341,6 +341,7 @@ export class Stage {
     this.walking = false;
     me.seated = true;
     me.char.speed = 0;
+    me.char.ambient = 0;
     me.char.sit = me.char.sitTarget = 1;
     me.char.showHead(false);
     placeAtSeat(me.char.root, me.angle, me.radius);
@@ -406,6 +407,7 @@ export class Stage {
       }
     }
     this.playerShadow?.position.set(p.x, 0.012, p.z);
+    ch.ambient = 0.34 * MathUtils.smoothstep(Math.hypot(p.x, p.z), 1.8, 4.2);
     this.rig.follow.lerp(p, 1 - Math.exp(-12 * dt));
     const chair = this.world.chairs[this.local!.seat]!.root.position;
     this.canSit = Math.hypot(chair.x - p.x, chair.z - p.z) < 1.15;

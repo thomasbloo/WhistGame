@@ -49,7 +49,7 @@ export function staticMaterial(key: MatKey, tex: TextureSet): MeshStandardMateri
   m.onBeforeCompile = (s: WebGLProgramParametersWithUniforms) => {
     s.vertexShader = s.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 aLight; varying vec3 vLight;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvec3 lq = aLight.rgb * aLight.a; vLight = lq * lq * 8.0;');
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvec3 lq = aLight.rgb * aLight.a; vLight = lq * lq * 9.6;');
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vLight;')
       .replace('#include <lights_fragment_begin>', noLights)

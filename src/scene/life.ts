@@ -52,6 +52,7 @@ export class Life {
     this.clear();
     const guests = chars.map((char, i): Guest => {
       char.castShadow = false;
+      char.ambient = 0.42;
       this.world.scene.add(char.root);
       return { char, phase: i * 2.37, sphere: new Sphere(), skip: i, cards: [] };
     });
