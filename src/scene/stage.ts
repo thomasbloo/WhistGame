@@ -5,7 +5,7 @@ import {
 import type { Suit } from '../engine/cards';
 import { SeatActor, type LocalHandView } from './actor';
 import { CameraRig } from './camera';
-import { buildAtlas, suitColor, suitPath } from './cards/faces';
+import { loadAtlas, suitColor, suitPath } from './cards/faces';
 import { CardSystem } from './cards/cards';
 import { CAST } from './characters/cast';
 import { Character, goal } from './characters/character';
@@ -101,7 +101,7 @@ export class Stage {
     this.world = await World.load((n) => onProgress(Math.min(0.75, n / 14)));
     const scene = this.world.scene;
     scene.add(this.cardRoot, this.turnGlow, this.dealerChip, this.medallion, this.rig.camera);
-    this.cards = new CardSystem(this.cardRoot, buildAtlas(Math.min(4096, this.renderer.capabilities.maxTextureSize)));
+    this.cards = new CardSystem(this.cardRoot, await loadAtlas(Math.min(16, this.renderer.capabilities.getMaxAnisotropy())));
     this.world.setFelt('#0b5341');
     this.world.setSeats(4);
     onProgress(0.85);

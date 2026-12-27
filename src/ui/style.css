@@ -147,7 +147,7 @@ legend { padding: 0; margin-bottom: 8px; font-weight: 500; }
 .mini { width: 30px; height: 41px; border-radius: 4px; background: #fbf3e2; display: grid; place-content: center; justify-items: center; line-height: .95; box-shadow: 0 1px 4px #0008; }
 .mini b { font-size: 17px; font-weight: 700; } .mini i { font: normal 17px/1 Georgia, "Segoe UI Symbol", serif; }
 .mini.red { color: #c22a2a; } .mini.black { color: #1a1715; }
-.mini.back { background: repeating-linear-gradient(45deg, #7a1a28 0 3px, #5d101d 3px 6px); box-shadow: inset 0 0 0 2px #f6ead2, 0 1px 4px #0008; }
+.mini.back { background: repeating-linear-gradient(45deg, #0d5a4a 0 3px, #073b35 3px 6px); box-shadow: inset 0 0 0 1px #fffdf8, inset 0 0 0 3px #f0b83c, 0 1px 4px #0008; }
 .mini.won { box-shadow: 0 0 0 2px var(--brass); }
 
 .panel { left: 0; right: 0; margin-inline: auto; width: fit-content; bottom: calc(12px + var(--sab)); display: none; }

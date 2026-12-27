@@ -11,7 +11,8 @@ export const DECK_SIZE = 52;
 
 export const SUIT_SYMBOL = ['♣', '♦', '♥', '♠'] as const;
 export const SUIT_NAME = ['trèfle', 'carreau', 'cœur', 'pique'] as const;
-export const RANK_LABEL = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'V', 'D', 'R', 'A'] as const;
+/** Indices imprimés sur la planche officielle ; les noms parlés restent français. */
+export const RANK_LABEL = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'] as const;
 export const RANK_NAME = [
   'deux', 'trois', 'quatre', 'cinq', 'six', 'sept', 'huit', 'neuf', 'dix', 'valet', 'dame', 'roi', 'as',
 ] as const;
@@ -27,7 +28,7 @@ export const isRed = (s: Suit): boolean => s === DIAMONDS || s === HEARTS;
 export function parseCard(text: string): Card {
   const s = 'CDHS'.indexOf(text.slice(-1).toUpperCase());
   const r = text.slice(0, -1).toUpperCase();
-  const alias: Record<string, string> = { J: 'V', Q: 'D', K: 'R' };
+  const alias: Record<string, string> = { V: 'J', D: 'Q', R: 'K' };
   const rank = (RANK_LABEL as readonly string[]).indexOf(alias[r] ?? r);
   if (s < 0 || rank < 0) throw new Error(`Carte invalide : ${text}`);
   return makeCard(s as Suit, rank);

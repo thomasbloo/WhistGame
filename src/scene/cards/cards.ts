@@ -3,8 +3,7 @@ import {
   Quaternion, Raycaster, Vector3, type Texture,
 } from 'three';
 import type { Card } from '../../engine/cards';
-import { rankOf, suitOf } from '../../engine/cards';
-import { ATLAS_COLS, ATLAS_ROWS, CARD_ASPECT } from './faces';
+import { ATLAS, BACK, CARD_ASPECT, SHEET } from './atlas';
 
 /** Cartes un peu plus grandes que nature, à l'échelle des mains stylisées. */
 export const CARD_H = 0.118;
@@ -52,7 +51,9 @@ export class CardSystem {
           transformed.z += aState.x * (1.0 - xn * xn) * 0.012;
           vCard = uv; vSide = aSide; vState = aState;
           vFlat = abs(normalize((modelMatrix * instanceMatrix * vec4(0.0, 0.0, 1.0, 0.0)).xyz).y);
-          vCell = aSide < 0.5 && aFace >= 0.0 ? vec2(mod(aFace, 13.0), floor(aFace / 13.0)) : vec2(0.0, 4.0);`)
+          // Face inconnue : le dos est dessiné des deux côtés.
+          float cell = aSide < 0.5 && aFace >= 0.0 ? aFace : ${BACK}.0;
+          vCell = vec2(mod(cell, ${ATLAS.cols}.0), floor(cell / ${ATLAS.cols}.0));`)
         .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
           objectNormal.x += aState.x * position.x * 14.0 * sign(objectNormal.z);`);
       s.fragmentShader = s.fragmentShader
@@ -60,10 +61,12 @@ export class CardSystem {
           uniform sampler2D uAtlas;
           varying vec2 vCard; varying float vSide; varying vec2 vCell; varying vec3 vState; varying float vFlat;`)
         .replace('#include <color_fragment>', `
-          vec2 cuv = clamp(vCard, 0.004, 0.996);
-          vec2 auv = vec2((vCell.x + cuv.x) / ${ATLAS_COLS}.0, 1.0 - (vCell.y + 1.0 - cuv.y) / ${ATLAS_ROWS}.0);
-          vec3 tex = textureGrad(uAtlas, auv, dFdx(vCard) / vec2(${ATLAS_COLS}.0, ${ATLAS_ROWS}.0) * 0.7, dFdy(vCard) / vec2(${ATLAS_COLS}.0, ${ATLAS_ROWS}.0) * 0.7).rgb;
-          if (vSide > 1.5) tex = vec3(0.82, 0.78, 0.70);
+          const vec2 CARD = vec2(${(SHEET.w / ATLAS.width).toFixed(8)}, ${(SHEET.h / ATLAS.height).toFixed(8)});
+          vec2 cuv = clamp(vCard, 0.0, 1.0);
+          vec2 at = (vCell * vec2(${ATLAS.cellW}.0, ${ATLAS.cellH}.0) + ${ATLAS.pad}.0) / vec2(${ATLAS.width}.0, ${ATLAS.height}.0);
+          vec2 auv = vec2(at.x + cuv.x * CARD.x, 1.0 - at.y - (1.0 - cuv.y) * CARD.y);
+          vec3 tex = textureGrad(uAtlas, auv, dFdx(vCard) * CARD * 0.75, dFdy(vCard) * CARD * 0.75).rgb;
+          if (vSide > 1.5) tex = vec3(0.90, 0.82, 0.66);
           // À plat sous la lampe, l'encre pâlirait : on compense l'exposition.
           diffuseColor.rgb = pow(tex, vec3(mix(1.0, 1.35, vFlat))) * mix(0.92, 0.50, vFlat) * mix(1.0, 0.30, max(0.0, vState.y));`)
         .replace('#include <emissivemap_fragment>', `
@@ -110,7 +113,7 @@ export class CardSystem {
       }
       p.updateWorldMatrix(true, false);
       this.mesh.setMatrixAt(p.slot, p.matrixWorld);
-      this.aFace.array[p.slot] = p.face === null ? -1 : suitOf(p.face) * 13 + rankOf(p.face);
+      this.aFace.array[p.slot] = p.face === null ? -1 : p.face;
       this.aState.array[p.slot * 3] = p.bend;
       this.aState.array[p.slot * 3 + 1] = p.dim;
       this.aState.array[p.slot * 3 + 2] = p.glow;
