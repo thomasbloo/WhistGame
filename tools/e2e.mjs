@@ -255,6 +255,15 @@ async function portrait() {
   await q.waitForTimeout(600);
   await shot(q, '10-debout-main');
   check(seen.clicks > 0, 'main de 17 cartes jouable au doigt');
+  const at = await q.evaluate(() => { const s = window.__whist.stage; return s.toScreen(s.local.tablePoint(0, 0, 0.77)); });
+  const rev = (await dbg(q)).view.revision;
+  await q.touchscreen.tap(at.x, at.y);
+  const big = q.locator('.peek .bigcard');
+  const shown = await big.isVisible();
+  await q.waitForTimeout(300);
+  if (shown) await q.touchscreen.tap(195, 420);
+  await q.waitForTimeout(200);
+  check(shown && !(await big.isVisible()) && (await dbg(q)).view.revision === rev, 'atout affiché en grand puis refermé, sans jouer de carte');
   await q.context().close();
 }
 

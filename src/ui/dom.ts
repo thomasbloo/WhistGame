@@ -1,3 +1,5 @@
+import { ATLAS, SHEET, atlasCell } from '../scene/cards/atlas';
+import { asset } from '../scene/asset';
 import { RANK_LABEL, SUIT_SYMBOL, cardName, isRed, rankOf, suitOf, type Card, type Suit } from '../engine/cards';
 
 type Child = Node | string | number | null | undefined | false | Child[];
@@ -65,6 +67,15 @@ export function miniCard(c: Card | null, extra = ''): HTMLElement {
   const s = suitOf(c);
   return h('span.mini', { class: `${isRed(s) ? 'red' : 'black'} ${extra}`, role: 'img', 'aria-label': cardName(c) },
     h('b', null, RANK_LABEL[rankOf(c)]!), h('i', null, `${SUIT_SYMBOL[s]}\uFE0E`));
+}
+
+/** Carte en grand, découpée dans la planche officielle ; `--w` fixe sa largeur. */
+export function bigCard(c: Card): HTMLElement {
+  const { col, row } = atlasCell(c), u = (n: number) => `calc(var(--w) * ${(n / SHEET.w).toFixed(5)})`;
+  return h('span.bigcard', {
+    role: 'img', 'aria-label': cardName(c),
+    style: `background-image:url("${asset('textures/cards.webp')}");background-size:${u(ATLAS.width)} ${u(ATLAS.height)};background-position:${u(-col * ATLAS.cellW - ATLAS.pad)} ${u(-row * ATLAS.cellH - ATLAS.pad)}`,
+  });
 }
 
 export const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${Math.abs(n) > 1 ? many : one}`;

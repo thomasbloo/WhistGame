@@ -1,5 +1,8 @@
+import { Vector3 } from 'three';
+import { TABLE } from '../scene/world/room';
 import type { Game } from './game';
 
+const CENTER = new Vector3(0, TABLE.height + 0.01, 0), EDGE = new Vector3(0.05, TABLE.height + 0.01, 0);
 const TAP = 9;
 const SENS = 0.0042;
 
@@ -32,6 +35,13 @@ export function bindInput(g: Game): void {
     return best;
   };
 
+  /** Retourne ou emblème d'atout, au centre du tapis. */
+  const trumpAt = (x: number, y: number): boolean => {
+    if (g.mode !== 'table' || stage.rig.zoomTarget) return false;
+    const s = stage.toScreen(CENTER), e = stage.toScreen(EDGE);
+    return s.visible && Math.hypot(s.x - x, s.y - y) < Math.max(26, Math.abs(e.x - s.x) + 6);
+  };
+
   c.addEventListener('pointerdown', (e) => {
     g.touch = e.pointerType !== 'mouse';
     g.audio.unlock();
@@ -54,7 +64,7 @@ export function bindInput(g: Game): void {
       if (e.pointerType === 'mouse' && g.mode === 'table' && stage.local) {
         const i = cardAt(e.clientX, e.clientY, 0);
         stage.local.focus = i ?? stage.local.selected;
-        c.style.cursor = i !== null || seatAt(e.clientX, e.clientY) !== null ? 'pointer' : 'grab';
+        c.style.cursor = i !== null || trumpAt(e.clientX, e.clientY) || seatAt(e.clientX, e.clientY) !== null ? 'pointer' : 'grab';
       } else c.style.cursor = g.mode === 'walk' || g.mode === 'setup' ? 'grab' : 'default';
       return;
     }
@@ -106,6 +116,7 @@ export function bindInput(g: Game): void {
     if (!tap) return;
     const seat = seatAt(p.x, p.y);
     if (stage.rig.zoomTarget) g.unzoom();
+    else if (trumpAt(p.x, p.y)) hud.showTrump(true);
     else if (seat !== null) g.zoom(seat);
     else g.select(null);
   };
@@ -134,6 +145,10 @@ export function bindInput(g: Game): void {
       return;
     }
     if (g.mode !== 'table') return;
+    if (hud.trumpShown && e.key !== 'Enter' && e.key !== ' ') {
+      hud.showTrump(false);
+      return e.preventDefault();
+    }
     const onButton = document.activeElement instanceof HTMLButtonElement;
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       if (hud.moveChip(e.key === 'ArrowRight' ? 1 : -1)) return e.preventDefault();
@@ -149,6 +164,7 @@ export function bindInput(g: Game): void {
       case 'c': g.recenter(); break;
       case 'g': hud.toggleWheel(); break;
       case 'j': g.notebook(); break;
+      case 'a': hud.showTrump(); break;
       case 'escape': if (stage.rig.zoomTarget) g.unzoom(); else g.pause(); break;
       default: return;
     }

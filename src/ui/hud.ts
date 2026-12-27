@@ -5,7 +5,7 @@ import type { SeatView } from '../engine/view';
 import type { CastMember } from '../scene/characters/cast';
 import type { Emote } from '../scene/characters/character';
 import type { RackItem } from '../scene/props';
-import { append, fill, h, icon, miniCard, plural, suitMark, type Icon } from './dom';
+import { append, bigCard, fill, h, icon, miniCard, plural, suitMark, type Icon } from './dom';
 
 export interface HudActions {
   act(a: Action): void;
@@ -61,6 +61,9 @@ export class Hud {
   private readonly handList = h('div.sr', { role: 'group', 'aria-label': 'Ta main' });
   private readonly last = h('div.last.plate');
   private readonly walk = h('div.walk');
+  private readonly peek = h('button.peek', { type: 'button', // Au doigt, le toucher qui ouvre la carte produit aussitôt un clic sur elle : on l'ignore.
+    onclick: () => { if (performance.now() - this.peekAt > 250) this.showTrump(false); } });
+  private peekAt = 0;
   private seats: HTMLElement[] = [];
   private widths: (number | null)[] = [];
   private toolsTop = Infinity;
@@ -73,8 +76,8 @@ export class Hud {
   private toolButtons: Partial<Record<Icon, HTMLElement>> = {};
 
   constructor(private readonly on: HudActions) {
-    append(this.root, [this.plates, this.chips, this.status, this.corner, this.ribbon, this.mine, this.panel, this.tools, this.wheel, this.last, this.walk, this.joystick, this.handList]);
-    this.wheel.hidden = this.last.hidden = true;
+    append(this.root, [this.plates, this.chips, this.status, this.corner, this.ribbon, this.mine, this.panel, this.tools, this.wheel, this.last, this.walk, this.joystick, this.handList, this.peek]);
+    this.wheel.hidden = this.last.hidden = this.peek.hidden = true;
     const corner = (i: Icon, label: string, f: () => void) => {
       const b = h('button.round', { 'aria-label': label, title: label, onclick: () => { on.ui(); f(); } }, icon(i));
       this.toolButtons[i] = b;
@@ -114,7 +117,7 @@ export class Hud {
   mode(m: 'off' | 'walk' | 'table'): void {
     this.root.dataset.mode = m;
     this.toggleWheel(false);
-    this.last.hidden = true;
+    this.last.hidden = this.peek.hidden = true;
     if (m !== 'table') {
       this.view = null;
       this.selected = null;
@@ -156,11 +159,13 @@ export class Hud {
 
   setRevealed(v: boolean): void {
     this.revealed = v;
+    if (!v) this.showTrump(false);
     if (this.view) this.render();
   }
   update(view: SeatView, settled: boolean): void {
     this.view = view;
     this.settled = settled;
+    if (!this.peek.hidden && (view.trump === null || view.phase === 'dealEnd' || view.phase === 'matchEnd')) this.showTrump(false);
     if (this.selected !== null && !view.hands[0]?.includes(this.selected)) this.selected = null;
     this.render();
   }
@@ -196,12 +201,28 @@ export class Hud {
     const trick = Math.min(v.size, v.tricks.length + 1);
     const showTrump = this.revealed && v.trump !== null;
     fill(this.status,
-      h('div.trump', { title: showTrump ? `Atout ${SUIT_NAME[v.trump!]}` : 'Atout à venir' }, showTrump ? suitMark(v.trump!) : h('span.suit.none', null, '·')),
+      showTrump ? h('button.trump', { title: 'Voir l’atout (A)', 'aria-label': `Atout ${SUIT_NAME[v.trump!]}, voir en grand`, onclick: () => { this.on.ui(); this.showTrump(true); } }, suitMark(v.trump!))
+        : h('div.trump', { title: 'Atout à venir' }, h('span.suit.none', null, '·')),
       h('div.lines', null,
         h('strong', null, `Donne ${v.dealIndex + 1}/${v.sequence.length} `, h('span.dir', { title: top ? 'Sommet' : up ? 'Les mains grandissent' : 'Les mains diminuent' }, dir)),
         h('span', null, v.phase === 'playing' ? `Pli ${trick} sur ${v.size}` : v.phase === 'dealEnd' || v.phase === 'matchEnd' ? 'Terminée' : plural(v.size, 'carte'))),
       v.tricks.length > 0 && h('button.round.small', { 'aria-label': 'Revoir le dernier pli', title: 'Dernier pli', onclick: () => this.toggleLast() }, icon('trick')));
     if (!this.last.hidden) this.fillLast(v);
+  }
+
+  /** Atout en grand : la carte retournée, ou l'emblème choisi à l'enchère. Un toucher referme. */
+  showTrump(on = this.peek.hidden): void {
+    const v = this.view;
+    if (!v || v.trump === null || !this.revealed) on = false;
+    this.peek.hidden = !on;
+    if (!on) return;
+    this.peekAt = performance.now();
+    const suit = v!.trump!;
+    fill(this.peek, v!.turnUp !== null ? bigCard(v!.turnUp) : h('span.bigcard.emblem', null, suitMark(suit)), h('span.name', null, `Atout ${SUIT_NAME[suit]}`));
+    this.peek.focus({ preventScroll: true });
+  }
+  get trumpShown(): boolean {
+    return !this.peek.hidden;
   }
 
   toggleLast(on = this.last.hidden): void {

@@ -42,6 +42,7 @@ Les chemins sont relatifs : `dist/` fonctionne tel quel à la racine d'un domain
 - **À pied** : ZQSD, WASD ou flèches ; glisser la souris pour regarder ; `E` pour s'asseoir. Sur téléphone, pouce gauche pour marcher, glissement à droite pour regarder.
 - **À table** : glisser pour tourner la tête, toucher un joueur pour le voir de près, toucher une carte pour la choisir, puis la toucher encore ou valider pour la jouer.
 - **Annoncer** : prends un jeton numéroté sur le tapis, puis confirme. Un jeton barré est interdit par la règle du dernier annonceur ; le toucher explique pourquoi. À l'enchère, une première rangée de jetons porte les couleurs.
+- **Voir l'atout** : touche la carte retournée au centre, ou le symbole en haut à gauche (`A` au clavier), pour l'afficher en grand.
 - **Compteurs** : devant chaque joueur, plis faits / plis annoncés. Blanc tant qu'il en manque, vert quand le compte est bon, rouge au-delà ; le cadre s'illumine pour le joueur actif.
 - **Tenir ses cartes** : au centre à deux mains par défaut, `T` pour les baisser à gauche et observer la table, `F` pour les lever près des yeux.
 - **Clavier** : `C` recentrer, `G` émotes, `J` carnet, flèches et `Entrée` pour choisir et valider une carte ou un jeton, `Échap` menu.
