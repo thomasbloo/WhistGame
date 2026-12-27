@@ -511,7 +511,7 @@ function longTie(c: Ctx, yEnd: number): Part {
   return c.part('tie', union(s, knot), [-0.04, yEnd - 0.02, 0.02, 0.04, 1.4, 0.22], 0.0026, 1000);
 }
 
-function necklace(c: Ctx, y0: number, R: number, r: number, drop: number, slot: Slot): Part[] {
+function necklace(c: Ctx, y0: number, R: number, r: number, drop: number, slot: Slot, visibleBack = false): Part[] {
   const base: Sdf = (x, y, z) => smin(c.torso(x, y, z), c.neck(x, y, z), 0.045);
   const parts: Part[] = [];
   const n = Math.round((2 * Math.PI * R * (1 + drop * 2)) / (r * 2.05));
@@ -523,6 +523,8 @@ function necklace(c: Ctx, y0: number, R: number, r: number, drop: number, slot: 
     // Descend sur le corps depuis l'extérieur.
     let k = 0.3;
     const dz = Math.cos(a);
+    // Sous un vêtement, seule la partie visible sur la poitrine est modelée.
+    if (!visibleBack && dz < -0.1) continue;
     while (base(x, y, -0.013 + dz * k) - 0.008 - r > 0 && k > 0.02) k -= 0.001;
     beads.push(sphere([x, y, -0.013 + dz * k], r));
   }
@@ -850,7 +852,7 @@ const CAST: Def[] = [
       const glove: Sdf = (x, y, z) => smax(c.arms(x, y, z) - 0.0035 - 0.001 * Math.sin(t(x, y) * 160 + z * 60), Math.max(t(x, y) - foreLen - 0.004, -0.045 - t(x, y)), 0.003);
       return [neckSkin(c, true), c.part('top', cut(dress, op, 0.003), TORSO_BOX, 0.005, 3600), c.part('metal', trim, TORSO_BOX, 0.0034, 2200),
         c.part('accent', glove, [-0.56, 0.9, -0.12, 0.56, 1.24, 0.12], 0.0042, 2200),
-        ...necklace(c, 1.40, 0.055, 0.0058, 0.02, 'pearl'), ...necklace(c, 1.37, 0.07, 0.0058, 0.09, 'pearl'),
+        ...necklace(c, 1.40, 0.055, 0.0058, 0.02, 'pearl', true), ...necklace(c, 1.37, 0.07, 0.0058, 0.09, 'pearl', true),
         trousers(c, 0.012, 0.05, 'top', false), shoes(c, true)];
     },
   },

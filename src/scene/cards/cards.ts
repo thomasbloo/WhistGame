@@ -63,11 +63,11 @@ export class CardSystem {
           vec2 auv = vec2((vCell.x + cuv.x) / ${ATLAS_COLS}.0, 1.0 - (vCell.y + 1.0 - cuv.y) / ${ATLAS_ROWS}.0);
           vec3 tex = textureGrad(uAtlas, auv, dFdx(vCard) / vec2(${ATLAS_COLS}.0, ${ATLAS_ROWS}.0) * 0.7, dFdy(vCard) / vec2(${ATLAS_COLS}.0, ${ATLAS_ROWS}.0) * 0.7).rgb;
           if (vSide > 1.5) tex = vec3(0.82, 0.78, 0.70);
-          diffuseColor.rgb = tex * 0.92 * mix(1.0, 0.30, vState.y);`)
+          diffuseColor.rgb = tex * 0.92 * mix(1.0, 0.30, max(0.0, vState.y));`)
         .replace('#include <emissivemap_fragment>', `
           vec2 e = min(vCard, 1.0 - vCard) * vec2(${CARD_ASPECT.toFixed(4)}, 1.0);
           float rim = 1.0 - smoothstep(0.0, 0.075, min(e.x, e.y));
-          totalEmissiveRadiance += vec3(1.0, 0.62, 0.16) * rim * vState.z * 1.6;`);
+          totalEmissiveRadiance += vec3(1.0, 0.62, 0.16) * rim * vState.z * 1.6 + diffuseColor.rgb * max(0.0, -vState.y);`);
     };
     m.customProgramCacheKey = () => 'whist-card';
     this.mesh = new InstancedMesh(g, m, MAX);

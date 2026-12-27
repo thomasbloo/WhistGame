@@ -21,6 +21,7 @@ export interface LocalHandView {
   stance: 'neutral' | 'hand' | 'table';
   portrait: boolean;
   yaw: number;
+  lift: number;
   cameraMatrix: Matrix4;
   fov: number;
 }
@@ -86,6 +87,7 @@ export class SeatActor {
       const p = v.stance === 'hand' ? new Vector3(0, 0.985, 0.335)
         : v.stance === 'table' ? new Vector3(0, 0.80, 0.24)
           : new Vector3(0, v.portrait ? 0.90 : 0.930, v.portrait ? 0.31 : 0.325);
+      p.y += v.lift;
       return { pos: p, normal: new Vector3(0, 1.235, 0.015).sub(p) };
     }
     const sway = Math.sin(this.time * 0.7) * 0.004;

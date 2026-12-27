@@ -40,6 +40,13 @@ export class Stage {
   timeScale = 1;
   fps = 60;
 
+  /** Relève l'éventail quand un panneau de choix occupe le bas de l'écran. */
+  handLift = 0;
+
+  private model: Character | null = null;
+  private modelShadow: Mesh | null = null;
+  private modelToken = 0;
+  private modelYaw = 0;
   private barman: Character | null = null;
   private patrons: Character[] = [];
   private barTime = 0;
@@ -142,6 +149,38 @@ export class Stage {
     this.renderer.shadowMap.needsUpdate = true;
   }
 
+  /** Présente un personnage en pied devant la table ; null le retire. */
+  async showcase(who: Casting | null): Promise<void> {
+    const token = ++this.modelToken;
+    this.world.lightShowcase(who !== null);
+    if (!who) {
+      this.model?.dispose();
+      this.modelShadow?.removeFromParent();
+      this.model = this.modelShadow = null;
+      return;
+    }
+    const at = this.rig.portrait ? new Vector3(0, 0, 1.85) : new Vector3(-1.0, 0, 1.6);
+    this.rig.showcase.copy(at);
+    this.rig.mode = 'showcase';
+    const ch = await Character.create(who.id, who.outfit);
+    if (token !== this.modelToken) return ch.dispose();
+    this.model?.dispose();
+    this.model = ch;
+    ch.root.position.copy(at);
+    ch.castShadow = false;
+    ch.setExpression({ smile: 0.6, brow: 0.2 });
+    this.world.scene.add(ch.root);
+    if (!this.modelShadow) {
+      this.modelShadow = this.world.makeBlob(0.8, 0.75);
+      this.world.scene.add(this.modelShadow);
+    }
+    this.modelShadow.position.set(at.x, 0.012, at.z);
+    ch.playEmote('saluer');
+  }
+  turnShowcase(dx: number): void {
+    this.modelYaw += dx;
+  }
+
   clearCast(): void {
     this.cards?.reset();
     for (const a of this.actors) {
@@ -169,8 +208,8 @@ export class Stage {
     me.char.showHead(true);
     me.char.handGoals.L = me.char.handGoals.R = null;
     me.char.snapHands();
-    me.char.root.position.set(0.75, 0, 3.15);
-    me.char.root.rotation.y = Math.PI;
+    me.char.root.position.set(-1.95, 0, 2.45);
+    me.char.root.rotation.y = 2.35;
     me.char.lookAt = null;
     this.playerShadow = this.world.makeBlob(0.8, 0.75);
     this.world.scene.add(this.playerShadow);
@@ -182,7 +221,7 @@ export class Stage {
     this.rig.mode = 'walk';
     this.rig.seatBlend = 0;
     this.rig.recenter();
-    this.rig.walkYaw = 0;
+    this.rig.walkYaw = -0.75;
     this.rig.follow.copy(me.char.root.position);
     this.rig.cut();
   }
@@ -413,7 +452,7 @@ export class Stage {
     const fov = cam.fov;
     const dist = 0.42;
     return {
-      width: 2 * dist * Math.tan(MathUtils.degToRad(fov) / 2) * cam.aspect, stance: this.rig.stance, portrait: this.rig.portrait, yaw: this.rig.yaw,
+      width: 2 * dist * Math.tan(MathUtils.degToRad(fov) / 2) * cam.aspect, stance: this.rig.stance, portrait: this.rig.portrait, yaw: this.rig.yaw, lift: this.handLift,
       cameraMatrix: cam.matrixWorld, fov,
     };
   }
@@ -433,6 +472,11 @@ export class Stage {
       b.root.position.x = 0.55 + Math.sin(t * 0.11) * 0.03;
       b.setExpression({ smile: 0.3 });
       b.update(dt);
+    }
+    if (this.model) {
+      this.model.root.rotation.y = this.modelYaw + Math.sin(t * 0.5) * 0.08;
+      this.model.lookAt = Math.abs(angleDelta(0, this.modelYaw)) < 0.9 ? this.rig.camera.position : null;
+      this.model.update(dt);
     }
     for (const p of this.patrons) {
       p.handGoals.R = goal([-0.12, 0.80 + 0.16 * Math.max(0, Math.sin(t * 0.35)) ** 6, 0.33], [0.3, 0.1, 0.95], [-0.5, 0.8, 0.1], 'pinch', 0.5);

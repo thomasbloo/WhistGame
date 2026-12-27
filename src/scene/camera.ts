@@ -8,7 +8,9 @@ export type SeatStance = 'neutral' | 'hand' | 'table';
 /** Caméra unique : plan de menu, troisième personne, puis regard assis. */
 export class CameraRig {
   readonly camera = new PerspectiveCamera(50, 1, 0.03, 40);
-  mode: 'menu' | 'walk' | 'seat' | 'free' = 'menu';
+  mode: 'menu' | 'walk' | 'seat' | 'showcase' | 'free' = 'menu';
+  /** Personnage présenté pendant la préparation. */
+  readonly showcase = new Vector3();
   stance: SeatStance = 'neutral';
   /** Regard libre du joueur, ajouté à la posture. */
   yaw = 0;
@@ -114,12 +116,21 @@ export class CameraRig {
       lookQuat(wantQ, wantPos, look);
       wantFov = port ? 56 : 42;
       k = 2.5;
+    } else if (this.mode === 'showcase') {
+      const c = this.showcase, dist = port ? 2.15 : 2.3;
+      wantFov = port ? 62 : 47;
+      const half = Math.tan(degToRad(wantFov) / 2) * dist;
+      // Le panneau occupe la droite (paysage) ou le bas (portrait) : on décale le cadre.
+      const sx = port ? 0 : half * this.aspect * 0.46, mid = port ? 1.66 - 0.80 * half : 0.92;
+      wantPos.set(c.x + sx, mid + 0.10, c.z + dist);
+      lookQuat(wantQ, wantPos, new Vector3(c.x + sx, mid, c.z));
+      k = 4;
     } else {
       // Troisième personne
       const tp = new Vector3(), tq = new Quaternion();
       const head = this.follow.clone().add(new Vector3(0, 1.45, 0));
       const dir = new Vector3(Math.sin(this.walkYaw) * Math.cos(this.walkPitch), Math.sin(this.walkPitch), Math.cos(this.walkYaw) * Math.cos(this.walkPitch));
-      const side = new Vector3(Math.cos(this.walkYaw), 0, -Math.sin(this.walkYaw)).multiplyScalar(port ? 0.0 : 0.28);
+      const side = new Vector3(Math.cos(this.walkYaw), 0, -Math.sin(this.walkYaw)).multiplyScalar(port ? 0.12 : 0.46);
       const dist = freeDistance(head, dir, port ? 2.5 : 2.15);
       tp.copy(head).addScaledVector(dir, dist).addScaledVector(side, Math.min(1, dist));
       tp.x = clamp(tp.x, -ROOM.x + 0.25, ROOM.x - 0.25);

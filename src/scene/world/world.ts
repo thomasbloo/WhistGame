@@ -100,6 +100,13 @@ export class World {
     }
   }
 
+  /** Éclairage de présentation : le reflet du tapis devient une lumière de face. */
+  lightShowcase(on: boolean): void {
+    this.fill.position.set(on ? -0.1 : 0, on ? 1.95 : 1.12, on ? 3.5 : 0);
+    this.fill.intensity = on ? 5.5 : 1.15;
+    this.fill.distance = on ? 4.2 : 3.6;
+  }
+
   setFelt(color: string): void {
     const m = this.felt!.material as import('three').MeshStandardMaterial;
     m.map?.dispose();

@@ -331,6 +331,7 @@ export class Director {
       const toEye = cam.position.clone().sub(front);
       this.onSound('turn');
       await tweens.move(prop, { pos: front, quat: cardQuat(toEye, new Vector3(0, 1, 0)), scale: 1 }, 0.5, { arc: 0.01 });
+      prop.dim = -0.5; // éclairée pour elle-même, le temps de la découverte
       if (!alive()) return;
       await this.wait(0.7);
     }
@@ -344,10 +345,11 @@ export class Director {
       prop.scale.setScalar(from.s + (1.08 - from.s) * t);
       prop.bend = 0.3 * (1 - t);
       prop.glow *= 0.8;
+      prop.dim *= 0.85;
       if (k < 0.86) hold(prop);
     }, 0, prop);
     if (!alive()) return;
-    prop.glow = prop.bend = 0;
+    prop.glow = prop.bend = prop.dim = 0;
     this.onSound('place');
     a.right = a.left = null;
     a.lean = 0;

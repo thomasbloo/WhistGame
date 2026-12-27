@@ -74,7 +74,7 @@ const C = {
 };
 const GLOW = {
   shade: [2.6, 1.25, 0.42] as RGB, bulb: [9, 5.2, 2.2] as RGB, cove: [3.4, 2.1, 1.0] as RGB, bar: [0.95, 0.50, 0.17] as RGB,
-  sconce: [4.2, 2.3, 0.95] as RGB, slot: [2.4, 1.2, 0.5] as RGB, strip: [3.2, 1.7, 0.6] as RGB,
+  sconce: [2.6, 1.25, 0.42] as RGB, slot: [2.4, 1.2, 0.5] as RGB, strip: [3.2, 1.7, 0.6] as RGB,
 };
 
 export function buildRoom(): Geo {
@@ -182,10 +182,10 @@ function pilaster(g: Geo): void {
 function sconce(g: Geo): void {
   g.box('brass', 0, 2.0, 0.02, 0.10, 0.36, 0.04, C.brass, 'z');
   g.box('brass', 0, 1.86, 0.07, 0.03, 0.03, 0.10, C.brass);
-  // Éventail de verre
+  // Tubes de verre étagés, comme un gratte-ciel miniature
   for (let i = -2; i <= 2; i++) {
-    const a = i * 0.27;
-    g.at(0, 1.88, 0.105 - Math.abs(i) * 0.012, () => g.box('glow', 0, 0.15 - Math.abs(i) * 0.016, 0, 0.052, 0.27 - Math.abs(i) * 0.036, 0.014, GLOW.sconce), 0, 1, 0, -a);
+    const k = Math.abs(i), len = 0.30 - k * 0.075;
+    g.at(i * 0.031, 1.885, 0.115 - k * 0.014, () => g.box('glow', 0, len / 2, 0, 0.024, len, 0.024, GLOW.sconce));
   }
   g.lathe('brass', [[0, 0], [0, 0]], 3, C.brass);
   g.at(0, 1.855, 0.105, () => g.lathe('brass', [[0, 0], [0.035, 0.012], [0.05, 0.035], [0, 0.035]], 16, C.brass));
