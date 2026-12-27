@@ -272,10 +272,15 @@ export class Director {
 
   // ————————————————————————————————————————————— Jeu d'une carte
 
+  /** Les cartes du pli sont grossies pour rester lisibles sur un téléphone. */
+  private get trickScale(): number {
+    return this.actors.length <= 4 ? 1.38 : 1.26;
+  }
+
   private slot(seat: number, order: number): { pos: Vector3; quat: Quaternion } {
     const n = this.actors.length;
     const a = this.actors[seat]!;
-    const r = n <= 4 ? 0.186 : 0.225;
+    const r = n <= 4 ? 0.212 : a.local ? 0.228 : 0.262;
     const pos = a.tablePoint(r, 0, TOP + 0.0004 + order * 0.0007);
     // Orientée vers son propriétaire, mais adoucie pour rester lisible par le joueur local.
     let d = a.angle - (this.stage.local?.angle ?? 0);
@@ -342,7 +347,7 @@ export class Director {
       prop.position.lerpVectors(from.p, pos, t);
       prop.position.y += Math.sin(Math.PI * t) * 0.055;
       prop.quaternion.slerpQuaternions(from.q, quat, Math.min(1, t * 1.15));
-      prop.scale.setScalar(from.s + (1.08 - from.s) * t);
+      prop.scale.setScalar(from.s + (this.trickScale - from.s) * t);
       prop.bend = 0.3 * (1 - t);
       prop.glow *= 0.8;
       prop.dim *= 0.85;
@@ -471,7 +476,7 @@ export class Director {
       const s = this.slot(t.seat, i);
       p.position.copy(s.pos);
       p.quaternion.copy(s.quat);
-      p.scale.setScalar(1.08);
+      p.scale.setScalar(this.trickScale);
       this.trick.push({ seat: t.seat, prop: p });
     });
   }

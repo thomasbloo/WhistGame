@@ -40,30 +40,32 @@ export class CardSystem {
     this.aState = new InstancedBufferAttribute(new Float32Array(MAX * 3), 3);
     g.setAttribute('aFace', this.aFace);
     g.setAttribute('aState', this.aState);
-    const m = new MeshStandardMaterial({ roughness: 0.42, metalness: 0, envMapIntensity: 0.55 });
+    const m = new MeshStandardMaterial({ roughness: 0.72, metalness: 0, envMapIntensity: 0.45 });
     m.onBeforeCompile = (s) => {
       s.uniforms.uAtlas = { value: atlas };
       s.vertexShader = s.vertexShader
         .replace('#include <common>', `#include <common>
           attribute float aFace; attribute vec3 aState; attribute float aSide;
-          varying vec2 vCard; varying float vSide; varying vec2 vCell; varying vec3 vState;`)
+          varying vec2 vCard; varying float vSide; varying vec2 vCell; varying vec3 vState; varying float vFlat;`)
         .replace('#include <begin_vertex>', `#include <begin_vertex>
           float xn = position.x / ${(CARD_W / 2).toFixed(5)};
           transformed.z += aState.x * (1.0 - xn * xn) * 0.012;
           vCard = uv; vSide = aSide; vState = aState;
+          vFlat = abs(normalize((modelMatrix * instanceMatrix * vec4(0.0, 0.0, 1.0, 0.0)).xyz).y);
           vCell = aSide < 0.5 && aFace >= 0.0 ? vec2(mod(aFace, 13.0), floor(aFace / 13.0)) : vec2(0.0, 4.0);`)
         .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
           objectNormal.x += aState.x * position.x * 14.0 * sign(objectNormal.z);`);
       s.fragmentShader = s.fragmentShader
         .replace('#include <common>', `#include <common>
           uniform sampler2D uAtlas;
-          varying vec2 vCard; varying float vSide; varying vec2 vCell; varying vec3 vState;`)
+          varying vec2 vCard; varying float vSide; varying vec2 vCell; varying vec3 vState; varying float vFlat;`)
         .replace('#include <color_fragment>', `
           vec2 cuv = clamp(vCard, 0.004, 0.996);
           vec2 auv = vec2((vCell.x + cuv.x) / ${ATLAS_COLS}.0, 1.0 - (vCell.y + 1.0 - cuv.y) / ${ATLAS_ROWS}.0);
           vec3 tex = textureGrad(uAtlas, auv, dFdx(vCard) / vec2(${ATLAS_COLS}.0, ${ATLAS_ROWS}.0) * 0.7, dFdy(vCard) / vec2(${ATLAS_COLS}.0, ${ATLAS_ROWS}.0) * 0.7).rgb;
           if (vSide > 1.5) tex = vec3(0.82, 0.78, 0.70);
-          diffuseColor.rgb = tex * 0.92 * mix(1.0, 0.30, max(0.0, vState.y));`)
+          // À plat sous la lampe, l'encre pâlirait : on compense l'exposition.
+          diffuseColor.rgb = pow(tex, vec3(mix(1.0, 1.35, vFlat))) * mix(0.92, 0.50, vFlat) * mix(1.0, 0.30, max(0.0, vState.y));`)
         .replace('#include <emissivemap_fragment>', `
           vec2 e = min(vCard, 1.0 - vCard) * vec2(${CARD_ASPECT.toFixed(4)}, 1.0);
           float rim = 1.0 - smoothstep(0.0, 0.075, min(e.x, e.y));

@@ -20,7 +20,6 @@
   "dependencies": {
     "@fontsource/jost": "^6.0.0",
     "@fontsource/limelight": "^6.0.0",
-    "@fontsource/poiret-one": "^6.0.1",
     "three": "^0.188.0"
   },
   "devDependencies": {

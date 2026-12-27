@@ -175,6 +175,9 @@ export class Character {
     this.headVisible = on;
   }
 
+  /** Main qui tient des cartes et ne doit pas les lâcher pendant un geste. */
+  busyHand: Side | null = null;
+
   playEmote(kind: Emote): void {
     this.emote = { kind, t: 0 };
   }
@@ -227,7 +230,15 @@ export class Character {
         const sw = Math.sin(e.t * 13);
         const both = EMOTE_HANDS[e.kind];
         const put = (s: Side, g: HandGoal) => {
-          if (both.includes(s) && env > 0.02) goals[s] = g;
+          // Vue subjective : le geste est ramené dans le champ de vision.
+          if (!this.headVisible && g.pos.y > 0.9) g.pos.set(g.pos.x * 0.74, Math.min(g.pos.y, 1.24) - 0.10, g.pos.z + 0.24);
+          if (!both.includes(s) || env <= 0.02) return;
+          if (s !== this.busyHand) goals[s] = g;
+          else if (both.length === 1) {
+            // Main prise par les cartes : le geste passe à l'autre main, en miroir.
+            const flip = (v: Vector3) => new Vector3(-v.x, v.y, v.z);
+            goals[s === 'L' ? 'R' : 'L'] = { ...g, pos: flip(g.pos), fingers: flip(g.fingers), dorsal: flip(g.dorsal) };
+          }
         };
         switch (e.kind) {
           case 'saluer':
@@ -236,6 +247,15 @@ export class Character {
             break;
           case 'applaudir': {
             const c = 0.5 + 0.5 * Math.sin(e.t * 19);
+            if (this.busyHand) {
+              // Une main tient les cartes : l'autre applaudit contre le poignet, ou sur la table.
+              const c2 = this.busyHand;
+              if (c2 === 'L' && !this.headVisible) put('R', goal([-0.24, 0.745 + 0.07 * c, 0.42], [0.3, 0.12 * c, 0.95], [0, 1, 0.05], 'flat', 0.5));
+              else if (c2 === 'L') put('R', goal([-0.035 - 0.075 * c, h - 0.17, 0.30], [0.45, 0.75, 0.5], [-1, 0.25, -0.1], 'flat', 0.55));
+              else put('L', goal([0.17, 0.745 + 0.06 * c, 0.36], [-0.3, 0.12 * c, 0.95], [0, 1, 0.05], 'flat', 0.5));
+              target.smile = 1; target.brow = 0.4; headNod = 0.04 * Math.sin(e.t * 9.5);
+              break;
+            }
             put('L', goal([0.048 + 0.05 * c, h - 0.05, 0.30], [-0.25, 0.75, 0.6], [1, 0.12, -0.05], 'flat', 0.6));
             put('R', goal([-0.048 - 0.05 * c, h - 0.05, 0.31], [0.25, 0.65, 0.7], [-1, 0.12, -0.05], 'flat', 0.6));
             target.smile = 1; target.brow = 0.4; headNod = 0.04 * Math.sin(e.t * 9.5);

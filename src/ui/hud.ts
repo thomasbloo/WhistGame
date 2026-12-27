@@ -194,9 +194,10 @@ export class Hud {
       : bid === null ? '…' : i === 0 ? bidText(won, bid) : [h('b', null, won), h('small', null, ` / ${bid}`)];
     // Carte au front : ce que voit le joueur, avec son propriétaire. La sienne n'est qu'un dos.
     const front = v.blind && this.revealed && v.phase !== 'dealEnd' && v.phase !== 'matchEnd';
-    const shown = v.trick.find((t) => t.seat === i)?.card ?? v.hands[i]?.[0] ?? null;
-    fill(el, front && miniCard(shown), v.dealer === i && h('span.dealer', { title: 'Donneur' }, 'D'), h('span.name', null, name), h('span.score', null, text));
-    if (i > 0) el.setAttribute('aria-label', `${name}, ${bidText(won, bid)}${front && shown !== null ? `, carte au front ${cardName(shown)}` : ''}${v.dealer === i ? ', donneur' : ''}${active ? ', à son tour' : ''}`);
+    const shown = v.trick.find((t) => t.seat === i)?.card ?? (front ? v.hands[i]?.[0] : null) ?? null;
+    const played = v.trick.some((t) => t.seat === i);
+    fill(el, (front || played) && miniCard(shown), v.dealer === i && h('span.dealer', { title: 'Donneur' }, 'D'), h('span.name', null, name), h('span.score', null, text));
+    if (i > 0) el.setAttribute('aria-label', `${name}, ${bidText(won, bid)}${shown !== null ? `, ${played ? 'a joué' : 'carte au front'} ${cardName(shown)}` : ''}${v.dealer === i ? ', donneur' : ''}${active ? ', à son tour' : ''}`);
   }
 
   private open(kind: string, ...children: Parameters<typeof fill>[1][]): void {

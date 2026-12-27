@@ -86,7 +86,7 @@ export class SeatActor {
     if (this.local && v) {
       const p = v.stance === 'hand' ? new Vector3(0, 0.985, 0.335)
         : v.stance === 'table' ? new Vector3(0, 0.80, 0.24)
-          : new Vector3(0, v.portrait ? 0.90 : 0.930, v.portrait ? 0.31 : 0.325);
+          : new Vector3(0, v.portrait ? 0.895 : 0.918, v.portrait ? 0.31 : 0.325);
       p.y += v.lift;
       return { pos: p, normal: new Vector3(0, 1.235, 0.015).sub(p) };
     }
@@ -236,6 +236,7 @@ export class SeatActor {
         R = goal([-0.175, 0.742 + tap, 0.35], [0.45, -0.06, 0.9], [0.05, 1, 0.05], 'rest', 0.5);
       }
       if (!R && this.local) R = goal([-0.255, 0.742, 0.37], [0.35, -0.05, 0.94], [0.05, 1, 0.05], 'rest', 0.55);
+      ch.busyHand = this.forehead ? this.cardHand : this.hand.length ? 'L' : null;
       ch.handGoals.L = L;
       ch.handGoals.R = R;
       ch.handSpeed = this.right || this.left ? 14 : this.forehead ? 12 : 8;
