@@ -19,11 +19,54 @@ export interface MatchHooks {
   save(state: MatchState): void;
 }
 
+/** Ce que l'interface attend d'une partie, seule contre les bots ou entre amis. */
+export interface Match {
+  readonly running: boolean;
+  readonly settled: boolean;
+  readonly view: SeatView | null;
+  submit(action: Action): boolean;
+  stop(): void;
+}
+
+/**
+ * Raconte un coup déjà validé. `alive` devient faux quand la partie est quittée : la suite est abandonnée.
+ */
+export async function narrate(
+  stage: Stage, director: Director, hooks: Pick<MatchHooks, 'view' | 'event'>, events: SeatEvent[], old: SeatView | null, final: SeatView, alive: () => boolean,
+): Promise<void> {
+  // Tant que le pli n'est pas ramassé, l'affichage garde les anciens compteurs.
+  const played = events[0]?.type === 'cardPlayed' ? events[0] : null;
+  if (played && old && events.length > 1) {
+    const mid = structuredClone(old);
+    mid.trick.push({ seat: played.seat, card: played.card });
+    mid.counts[played.seat]!--;
+    const h = mid.hands[played.seat];
+    if (h) mid.hands[played.seat] = h.filter((c) => c !== played.card);
+    mid.legal = { type: 'none' };
+    mid.active = -1;
+    hooks.view(mid, false);
+  } else hooks.view(final, false);
+  for (const e of events) {
+    if (!alive()) return;
+    if (e.type === 'trickWon') hooks.view(final, false);
+    if (e.type === 'dealStarted') stage.rig.blind = e.blind;
+    hooks.event(e, final);
+    try {
+      await director.play(e);
+    } catch (err) {
+      if (!alive()) return;
+      console.warn('Mise en scène interrompue, table replacée.', err);
+      director.sync(final);
+      break;
+    }
+  }
+}
+
 /**
  * Conduit une partie. Le moteur valide d'abord, la sauvegarde suit, puis la scène
  * raconte : couper une animation ne peut ni bloquer la partie ni recompter un score.
  */
-export class MatchController {
+export class MatchController implements Match {
   private token = 0;
   private state: MatchState | null = null;
   private human: ((a: Action) => void) | null = null;
@@ -147,32 +190,6 @@ export class MatchController {
 
   private async narrate(events: SeatEvent[], old: SeatView | null, token: number): Promise<void> {
     this.settled = false;
-    const final = projectView(this.state!, LOCAL);
-    // Tant que le pli n'est pas ramassé, l'affichage garde les anciens compteurs.
-    const played = events[0]?.type === 'cardPlayed' ? events[0] : null;
-    if (played && old && events.length > 1) {
-      const mid = structuredClone(old);
-      mid.trick.push({ seat: played.seat, card: played.card });
-      mid.counts[played.seat]!--;
-      const h = mid.hands[played.seat];
-      if (h) mid.hands[played.seat] = h.filter((c) => c !== played.card);
-      mid.legal = { type: 'none' };
-      mid.active = -1;
-      this.hooks.view(mid, false);
-    } else this.hooks.view(final, false);
-    for (const e of events) {
-      if (token !== this.token) return;
-      if (e.type === 'trickWon') this.hooks.view(final, false);
-      if (e.type === 'dealStarted') this.stage.rig.blind = e.blind;
-      this.hooks.event(e, final);
-      try {
-        await this.director.play(e);
-      } catch (err) {
-        if (token !== this.token) return;
-        console.warn('Mise en scène interrompue, table replacée.', err);
-        this.director.sync(final);
-        break;
-      }
-    }
+    await narrate(this.stage, this.director, this.hooks, events, old, projectView(this.state!, LOCAL), () => token === this.token);
   }
 }

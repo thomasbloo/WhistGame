@@ -49,6 +49,7 @@ export type Move =
 export type Decor =
   | { k: 'pas'; x: number; z: number; yaw: number; v: number }
   | { k: 'assis' }
+  /** `yaw` : 0 = le voisin d'en face, positif vers sa gauche, comme si les sièges étaient régulièrement espacés. */
   | { k: 'regard'; yaw: number; pitch: number }
   | { k: 'emote'; emote: Emote };
 

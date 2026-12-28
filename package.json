@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Whist Game — jeu de cartes social en 3D, solo contre des bots",
+  "description": "Whist Game — jeu de cartes social en 3D, contre des bots ou entre amis",
   "scripts": {
     "dev": "vite --host",
     "build": "tsc --noEmit && vite build",
@@ -16,6 +16,8 @@
     "bake:textures": "tsx tools/bake-textures.ts",
     "bake:characters": "tsx tools/bake-characters.ts",
     "bake:light": "tsx tools/bake-light.ts",
+    "serveur": "tsx server/index.ts",
+    "build:serveur": "vite build -c vite.server.config.ts",
     "e2e": "node tools/e2e.mjs"
   },
   "dependencies": {

@@ -98,13 +98,13 @@ export class Director {
           if (a.local) return;
           const ok = bids[i] === won[i];
           a.char.setExpression(ok ? { smile: 0.9, brow: 0.4 } : { smile: -0.6, brow: -0.4 });
-          if (Math.random() < 0.85) window.setTimeout(() => { if (alive()) a.char.react(ok ? 'win' : 'lose'); }, 150 + Math.random() * 700);
+          if (a.reacts && Math.random() < 0.85) window.setTimeout(() => { if (alive()) a.char.react(ok ? 'win' : 'lose'); }, 150 + Math.random() * 700);
         });
         this.onSound(bids[this.localSeat] === won[this.localSeat] ? 'win' : 'lose');
         return this.wait(0.7);
       }
       case 'matchEnded':
-        this.actors.forEach((a, i) => { if (!a.local) { if (event.winners.includes(i)) a.char.react('win'); else a.char.playEmote('applaudir'); }; });
+        this.actors.forEach((a, i) => { if (a.reacts) { if (event.winners.includes(i)) a.char.react('win'); else a.char.playEmote('applaudir'); }; });
         return this.wait(0.5);
     }
   }
@@ -115,7 +115,7 @@ export class Director {
 
   private react(seat: number, how: 'win' | 'lose', chance: number): void {
     const a = this.actors[seat]!;
-    if (!a.local && !a.char.emoting && Math.random() < chance) a.char.react(how);
+    if (a.reacts && !a.char.emoting && Math.random() < chance) a.char.react(how);
   }
   /** Fait tourner les tambours vers les valeurs publiques courantes. */
   private count(instant = false): void {
@@ -581,7 +581,7 @@ export class Director {
     if (!a.local && thinking) {
       a.lookNow('cards', 1.4);
       a.char.setExpression({ brow: -0.25, squint: 0.2, smile: 0 });
-      if (Math.random() < 0.12) a.char.playEmote(Math.random() < 0.5 ? 'reflechir' : a.char.member.signature?.emote ?? 'reflechir');
+      if (a.reacts && Math.random() < 0.12) a.char.playEmote(Math.random() < 0.5 ? 'reflechir' : a.char.member.signature?.emote ?? 'reflechir');
     }
   }
   relax(seat: number): void {

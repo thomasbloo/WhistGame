@@ -67,6 +67,14 @@ export class SeatActor {
   mood = 0;
   seated = true;
   present = true;
+  /** Incarné par quelqu'un d'autre : il ne fait pas de grands gestes de lui-même. */
+  human = false;
+  /** Peut réagir de lui-même par un geste. */
+  get reacts(): boolean {
+    return !this.local && !this.human;
+  }
+  /** Joueur en ligne : point qu'il regarde vraiment, transmis par son client. */
+  gazeAt: Vector3 | null = null;
   holdDeck = false;
   private focusNow = 0;
   private fanHalf = 0.04;
@@ -86,8 +94,9 @@ export class SeatActor {
   private pull = 0;
   private time = Math.random() * 50;
 
-  constructor(readonly seat: number, count: number, readonly char: Character, readonly local: boolean, scene: Object3D, facing = false) {
-    this.angle = seatAngle(seat, count, facing);
+  constructor(readonly seat: number, count: number, readonly char: Character, readonly local: boolean, scene: Object3D, facing = false, base = 0) {
+    const side = seatAngle(seat, count, facing);
+    this.angle = base + side;
     this.radius = SEAT_R + Math.max(0, char.build.chestZ - 0.16) * 0.95;
     this.eye = char.seatedEye();
     char.tableY = TABLE.height;
@@ -97,7 +106,7 @@ export class SeatActor {
     scene.add(this.frame, char.root);
     this.frame.add(this.fan);
     this.fan.position.set(0, char.seatedChin - 0.15, char.build.chestZ + 0.17);
-    if (!local && Math.sin(this.angle) < -0.3) this.cardHand = 'L';
+    if (!local && Math.sin(side) < -0.3) this.cardHand = 'L';
     this.frame.updateMatrixWorld(true);
   }
 
@@ -371,6 +380,10 @@ export class SeatActor {
       ch.lookAt = this.attention;
       return;
     }
+    if (this.gazeAt) {
+      ch.lookAt = this.gazeAt;
+      return;
+    }
     this.gazeTimer -= dt;
     if (this.gazeTimer < 0) {
       const r = Math.random();
@@ -379,7 +392,11 @@ export class SeatActor {
       this.wander.set((Math.random() - 0.5) * 2.4, 0.9 + Math.random() * 0.6, 0.9 + Math.random());
       this.frame.localToWorld(this.wander);
     }
-    ch.lookAt = this.gaze === 'cards' ? this.fan.getWorldPosition(new Vector3()) : this.gaze === 'wander' ? this.wander : this.attention;
+    ch.lookAt = this.gaze === 'cards' ? this.cardsAt() : this.gaze === 'wander' ? this.wander : this.attention;
+  }
+  /** Là où il regarde quand il baisse les yeux vers son jeu. */
+  cardsAt(): Vector3 {
+    return this.fan.getWorldPosition(new Vector3());
   }
   lookNow(kind: 'attention' | 'cards', seconds = 2): void {
     this.gaze = kind;

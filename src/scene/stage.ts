@@ -11,8 +11,8 @@ import { Life } from './life';
 import { Post } from './post';
 import { Chip, ChipRack, Counter, TrumpMarker, dealerButton, glowTexture } from './props';
 import { Tweens, ease } from './tween';
-import { COLLIDERS, ROOM } from './world/room';
-import { TABLE, World, placeAtSeat } from './world/world';
+import type { Place } from './world/place';
+import { TABLE, World, placeAtSeat, spread } from './world/world';
 
 export type Quality = 'auto' | 'basse' | 'moyenne' | 'haute';
 export interface Casting {
@@ -49,6 +49,8 @@ export class Stage {
   ownCard = false;
   private headShown = true;
 
+  /** Amis encore debout : dernière position reçue, rejointe en douceur. */
+  private readonly walkers = new Map<number, { x: number; z: number; yaw: number; shadow: Mesh }>();
   private model: Character | null = null;
   private modelShadow: Mesh | null = null;
   private modelToken = 0;
@@ -113,13 +115,17 @@ export class Stage {
 
   // ————————————————————————————————————————————— Distribution des rôles
 
-  /** Installe les joueurs. Le siège 0 est toujours celui du joueur local. */
-  async setCast(cast: Casting[], localSeat: number | null): Promise<void> {
+  /**
+   * Installe les joueurs. Le siège 0 est toujours celui du joueur local ; `chair` est la chaise
+   * qu'il occupe dans la salle, pour que des amis réunis voient la même pièce sous leur propre angle.
+   */
+  async setCast(cast: Casting[], localSeat: number | null, chair = 0): Promise<void> {
+    const base = -(chair / cast.length) * Math.PI * 2;
     const chars = await Promise.all(cast.map((c) => Character.create(c.id, c.outfit)));
     this.clearCast();
-    this.world.setSeats(cast.length, localSeat !== null);
+    this.world.setSeats(cast.length, localSeat !== null, base);
     chars.forEach((ch, i) => {
-      const a = new SeatActor(i, cast.length, ch, i === localSeat, this.world.scene, localSeat !== null);
+      const a = new SeatActor(i, cast.length, ch, i === localSeat, this.world.scene, localSeat !== null, base);
       ch.sit = ch.sitTarget = 1;
       this.actors.push(a);
       if (i === localSeat) this.local = a;
@@ -264,27 +270,40 @@ export class Stage {
     this.rack?.hide();
     this.playerShadow?.removeFromParent();
     this.playerShadow = null;
+    for (const w of this.walkers.values()) w.shadow.removeFromParent();
+    this.walkers.clear();
   }
 
   // ————————————————————————————————————————————— À pied, puis assis
 
-  /** Place le joueur près de l'entrée, fauteuil tiré. */
-  enterOnFoot(): void {
-    const me = this.local!;
-    me.seated = false;
-    me.char.sit = me.char.sitTarget = 0;
-    me.char.showHead(true);
-    me.char.handGoals.L = me.char.handGoals.R = null;
-    me.char.snapHands();
-    // Sous les portes du casino, face à la table.
-    me.char.root.position.set(0, 0, 4.75);
-    me.char.root.rotation.y = Math.PI;
-    me.char.lookAt = null;
-    this.playerShadow = this.world.makeBlob(0.8, 0.75);
-    this.world.scene.add(this.playerShadow);
-    const chair = this.world.chairs[me.seat]!;
-    placeAtSeat(chair.root, chair.angle, me.radius + CHAIR_OUT);
+  /** Place d'arrivée : devant l'entrée, puis de part et d'autre quand on arrive à plusieurs. */
+  private arrival(rank: number): Vector3 {
+    const { x, z } = this.world.place.start;
+    return new Vector3(x + [0, -0.62, 0.62][rank % 3]!, 0, z - (rank % 3 ? 0.55 : 0) - Math.floor(rank / 3) * 1.15);
+  }
+  private stand(a: SeatActor, at: Vector3): Mesh {
+    a.seated = false;
+    a.char.sit = a.char.sitTarget = 0;
+    a.char.showHead(true);
+    a.char.handGoals.L = a.char.handGoals.R = null;
+    a.char.snapHands();
+    a.char.root.position.copy(at);
+    a.char.root.rotation.y = Math.PI;
+    a.char.lookAt = null;
+    const chair = this.world.chairs[a.seat]!;
+    placeAtSeat(chair.root, chair.angle, a.radius + CHAIR_OUT);
     chair.root.rotation.y += 0.35;
+    const shadow = this.world.makeBlob(0.8, 0.75);
+    shadow.position.set(at.x, 0.012, at.z);
+    this.world.scene.add(shadow);
+    return shadow;
+  }
+
+  /** Place le joueur près de l'entrée, fauteuil tiré ; `rank` le décale des amis arrivés avec lui. */
+  enterOnFoot(rank = 0): void {
+    const me = this.local!;
+    // Face à la table, sur le seuil.
+    this.playerShadow = this.stand(me, this.arrival(rank));
     this.walking = true;
     this.canSit = false;
     this.rig.mode = 'walk';
@@ -295,17 +314,86 @@ export class Stage {
     this.rig.cut();
   }
 
-  /** S'assoit depuis la position courante ; la caméra descend à hauteur des yeux. */
-  async sitDown(onChair: () => void): Promise<void> {
-    const me = this.local!;
-    this.walking = false;
-    this.canSit = false;
-    this.input.x = this.input.y = 0;
-    const ch = me.char;
-    const chair = this.world.chairs[me.seat]!;
-    const home = new Vector3(Math.sin(me.angle) * me.radius, 0, Math.cos(me.angle) * me.radius);
-    const side = ch.root.position.x * Math.cos(me.angle) - ch.root.position.z * Math.sin(me.angle) >= 0 ? 1 : -1;
-    const beside = me.tablePoint(me.radius + 0.18, side * 0.62, 0);
+  /** Un ami arrive à pied lui aussi. */
+  friendOnFoot(seat: number, rank: number): void {
+    const a = this.actors[seat]!, at = this.arrival(rank);
+    this.walkers.set(seat, { x: at.x, z: at.z, yaw: Math.PI, shadow: this.stand(a, at) });
+  }
+  friendStep(seat: number, x: number, z: number, yaw: number): void {
+    const w = this.walkers.get(seat);
+    if (w) Object.assign(w, { x, z, yaw });
+  }
+  async friendSits(seat: number, onChair: () => void): Promise<void> {
+    const w = this.walkers.get(seat), a = this.actors[seat];
+    if (!w || !a) return;
+    this.walkers.delete(seat);
+    await this.takeChair(a, w.shadow, onChair);
+    if (this.actors[seat] === a) this.settle(a);
+    w.shadow.removeFromParent();
+  }
+  /** Assoit sans attendre ceux qui ne sont pas encore arrivés : la partie commence. */
+  seatEveryone(): void {
+    for (const [seat, w] of this.walkers) {
+      w.shadow.removeFromParent();
+      this.settle(this.actors[seat]!);
+    }
+    this.walkers.clear();
+    if (this.local && !this.local.seated) this.seatLocal();
+  }
+  private settle(a: SeatActor): void {
+    a.seated = true;
+    a.char.speed = 0;
+    a.char.ambient = 0;
+    a.char.sit = a.char.sitTarget = 1;
+    placeAtSeat(a.char.root, a.angle, a.radius);
+    const chair = this.world.chairs[a.seat]!;
+    placeAtSeat(chair.root, chair.angle, a.radius + CHAIR_BACK);
+  }
+  private updateWalkers(dt: number): void {
+    for (const [seat, w] of this.walkers) {
+      const ch = this.actors[seat]!.char, p = ch.root.position, d = Math.hypot(w.x - p.x, w.z - p.z);
+      // Vitesse de marche, un peu plus vive s'il a pris du retard.
+      const step = Math.min(d, Math.max(1.75, d * 2.2) * dt);
+      if (d > 1e-3) {
+        p.x += ((w.x - p.x) / d) * step;
+        p.z += ((w.z - p.z) / d) * step;
+      }
+      ch.speed = d > 0.04 ? Math.min(1.9, step / Math.max(1e-4, dt)) : 0;
+      const yaw = d > 0.12 ? Math.atan2(w.x - p.x, w.z - p.z) : w.yaw;
+      ch.root.rotation.y += angleDelta(ch.root.rotation.y, yaw) * (1 - Math.exp(-9 * dt));
+      ch.ambient = this.ambientAt(p);
+      w.shadow.position.set(p.x, 0.012, p.z);
+    }
+  }
+  /** Direction regardée par le joueur, ramenée à une table aux sièges réguliers. */
+  gaze(): { yaw: number; pitch: number } | null {
+    if (!this.local?.seated) return null;
+    const d = this.rig.camera.getWorldDirection(new Vector3());
+    const yaw = angleDelta(this.rig.seatAngle, Math.atan2(-d.x, -d.z));
+    return { yaw: clamp(yaw / spread(this.actors.length), -1.6, 1.6), pitch: clamp(Math.asin(clamp(d.y, -1, 1)), -1.2, 1) };
+  }
+  /** Regard d'un ami : les visages et la table qu'il voit, là où ils sont dans cette vue-ci. */
+  friendGaze(seat: number, yaw: number, pitch: number): void {
+    const a = this.actors[seat], n = this.actors.length;
+    if (!a || a.local) return;
+    if (pitch < -0.52) a.gazeAt = a.cardsAt();
+    else {
+      const k = clamp((0.5 - yaw / Math.PI) * n, 1, n - 1), i = Math.floor(k);
+      const head = (j: number) => this.actors[(seat + j) % n]!.headPosition();
+      const at = head(i).lerp(head(Math.min(n - 1, i + 1)), k - i);
+      a.gazeAt = at.lerp(new Vector3(0, TABLE.height, 0), 1 - MathUtils.smoothstep(pitch, -0.40, -0.16));
+    }
+  }
+  private ambientAt(p: Vector3): number {
+    return this.world.place.ambient * MathUtils.smoothstep(Math.hypot(p.x, p.z), 1.8, 4.2);
+  }
+
+  /** Va jusqu'à sa chaise en contournant la table, puis s'assoit. Commun au joueur et à ses amis. */
+  private async takeChair(a: SeatActor, shadow: Mesh | null, onChair: () => void): Promise<void> {
+    const ch = a.char, chair = this.world.chairs[a.seat]!;
+    const home = new Vector3(Math.sin(a.angle) * a.radius, 0, Math.cos(a.angle) * a.radius);
+    const side = ch.root.position.x * Math.cos(a.angle) - ch.root.position.z * Math.sin(a.angle) >= 0 ? 1 : -1;
+    const beside = a.tablePoint(a.radius + 0.18, side * 0.62, 0);
     const go = async (to: Vector3, speed: number) => {
       const from = ch.root.position.clone();
       const d = from.distanceTo(to);
@@ -316,40 +404,50 @@ export class Stage {
       await this.tweens.run(d / speed, (k) => {
         ch.root.position.lerpVectors(from, to, k);
         ch.root.rotation.y = y0 + angleDelta(y0, yaw) * Math.min(1, k * d * 3.2);
+        shadow?.position.set(ch.root.position.x, 0.012, ch.root.position.z);
       });
     };
+    // Encore loin : on longe la table à distance des autres fauteuils.
+    const p = ch.root.position, end = Math.atan2(beside.x, beside.z), R = 2.1;
+    if (p.distanceTo(beside) > 1.6) for (let at = Math.atan2(p.x, p.z), left = angleDelta(at, end); Math.abs(left) > 0.3; left = angleDelta(at, end)) {
+      at += Math.sign(left) * Math.min(0.55, Math.abs(left));
+      await go(new Vector3(Math.sin(at) * R, 0, Math.cos(at) * R), 1.75);
+    }
     await go(beside, 1.25);
     await go(home, 0.9);
     ch.speed = 0;
-    const y0 = ch.root.rotation.y, y1 = me.angle + Math.PI;
+    const y0 = ch.root.rotation.y, y1 = a.angle + Math.PI;
     const c0 = chair.root.position.clone(), r0 = chair.root.rotation.y;
-    const c1 = new Vector3(Math.sin(me.angle) * (me.radius + CHAIR_BACK), 0, Math.cos(me.angle) * (me.radius + CHAIR_BACK));
+    const c1 = new Vector3(Math.sin(a.angle) * (a.radius + CHAIR_BACK), 0, Math.cos(a.angle) * (a.radius + CHAIR_BACK));
     void this.tweens.run(0.45, (k) => { ch.root.rotation.y = y0 + angleDelta(y0, y1) * ease.inOut(k); });
     onChair();
     void this.tweens.run(0.8, (k) => {
       chair.root.position.lerpVectors(c0, c1, ease.inOut(k));
-      chair.root.rotation.y = r0 + angleDelta(r0, me.angle + Math.PI) * ease.inOut(k);
+      chair.root.rotation.y = r0 + angleDelta(r0, a.angle + Math.PI) * ease.inOut(k);
     }, 0.35);
-    this.rig.mode = 'seat';
+    if (a.local) this.rig.mode = 'seat';
     await this.tweens.run(1.9, (k) => {
-      this.rig.seatBlend = k;
+      if (a.local) this.rig.seatBlend = k;
       if (k > 0.18) ch.sitTarget = 1;
     });
-    this.seatLocal();
+  }
+
+  /** S'assoit depuis la position courante ; la caméra descend à hauteur des yeux. */
+  async sitDown(onChair: () => void): Promise<void> {
+    const me = this.local!;
+    this.walking = false;
+    this.canSit = false;
+    this.input.x = this.input.y = 0;
+    await this.takeChair(me, this.playerShadow, onChair);
+    if (this.local === me && !me.seated) this.seatLocal();
   }
 
   /** Installe directement le joueur à sa place. */
   seatLocal(): void {
     const me = this.local!;
     this.walking = false;
-    me.seated = true;
-    me.char.speed = 0;
-    me.char.ambient = 0;
-    me.char.sit = me.char.sitTarget = 1;
+    this.settle(me);
     me.char.showHead(false);
-    placeAtSeat(me.char.root, me.angle, me.radius);
-    const chair = this.world.chairs[me.seat]!;
-    placeAtSeat(chair.root, chair.angle, me.radius + CHAIR_BACK);
     this.playerShadow?.removeFromParent();
     this.playerShadow = null;
     if (this.rig.mode !== 'seat') this.rig.cut();
@@ -397,7 +495,7 @@ export class Stage {
     const p = ch.root.position;
     const before = p.clone();
     p.addScaledVector(this.velocity, dt);
-    collide(p, this.actors, this.local!, this.life?.obstacles() ?? []);
+    collide(p, this.world.place, this.actors, this.local!, [...this.life?.obstacles() ?? [], ...[...this.walkers.keys()].map((s) => this.actors[s]!.char.root.position)]);
     const v = p.distanceTo(before) / Math.max(1e-4, dt);
     ch.speed = v > 0.08 ? Math.min(1.9, v) : 0;
     if (this.velocity.length() > 0.12) {
@@ -410,7 +508,7 @@ export class Stage {
       }
     }
     this.playerShadow?.position.set(p.x, 0.012, p.z);
-    ch.ambient = 0.34 * MathUtils.smoothstep(Math.hypot(p.x, p.z), 1.8, 4.2);
+    ch.ambient = this.ambientAt(p);
     this.rig.follow.lerp(p, 1 - Math.exp(-12 * dt));
     const chair = this.world.chairs[this.local!.seat]!.root.position;
     this.canSit = Math.hypot(chair.x - p.x, chair.z - p.z) < 1.15;
@@ -544,6 +642,7 @@ export class Stage {
   simulate(dt: number): void {
     this.tweens.update(dt);
     this.updateWalk(dt);
+    this.updateWalkers(dt);
     this.rig.update(dt);
     // La tête du joueur disparaît quand la caméra y entre, jamais avant.
     if (this.local) {
@@ -622,7 +721,7 @@ export const angleDelta = (from: number, to: number): number => {
 };
 
 const BODY_R = 0.26;
-function collide(p: Vector3, actors: SeatActor[], me: SeatActor, others: Vector3[]): void {
+function collide(p: Vector3, place: Place, actors: SeatActor[], me: SeatActor, others: Vector3[]): void {
   const push = (cx: number, cz: number, r: number) => {
     const dx = p.x - cx, dz = p.z - cz, d = Math.hypot(dx, dz), m = r + BODY_R;
     if (d < m) {
@@ -631,7 +730,7 @@ function collide(p: Vector3, actors: SeatActor[], me: SeatActor, others: Vector3
       p.z = cz + dz * k;
     }
   };
-  for (const c of COLLIDERS) {
+  for (const c of place.colliders) {
     if (c.kind === 'circle') push(c.x, c.z, c.r);
     else {
       const qx = clamp(p.x, c.x - c.hx, c.x + c.hx), qz = clamp(p.z, c.z - c.hz, c.z + c.hz);
@@ -647,10 +746,5 @@ function collide(p: Vector3, actors: SeatActor[], me: SeatActor, others: Vector3
     push(Math.sin(a.angle) * r, Math.cos(a.angle) * r, a === me ? 0.27 : Math.max(0.36, a.char.build.girth * 0.8));
   }
   for (const o of others) push(o.x, o.z, 0.24);
-  p.x = clamp(p.x, -ROOM.x + 0.4, ROOM.x - 0.4);
-  // L'embrasure des portes reste praticable, sur quelques pas.
-  if (p.z > ROOM.z - 0.4 && Math.abs(p.x) < 1.0) {
-    p.x = clamp(p.x, -0.72, 0.72);
-    p.z = Math.min(p.z, ROOM.z + 0.9);
-  } else p.z = clamp(p.z, -ROOM.z + 0.4, ROOM.z - 0.4);
+  place.bound(p);
 }

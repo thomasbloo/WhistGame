@@ -5,7 +5,8 @@ import { maxHandSize } from '../engine/rules';
 import type { SeatEvent, SeatView } from '../engine/view';
 import { GameAudio, type Cue } from '../audio/audio';
 import { CAST, PLAYABLE, castById } from '../scene/characters/cast';
-import type { Emote } from '../scene/characters/character';
+import type { Emote } from '../scene/characters/emotes';
+import type { Look, PlaceId } from '../net/protocol';
 import { Director } from '../scene/director';
 import { Stage, angleDelta } from '../scene/stage';
 import type { SeatActor } from '../scene/actor';
@@ -15,8 +16,9 @@ import { Vector3 } from 'three';
 import { fill, h, plural, suitMark } from '../ui/dom';
 import { Hud } from '../ui/hud';
 import { finalScreen, menuScreen, notebookDialog, openDialog, pauseDialog, rulesDialog, scoreScreen, settingsDialog, setupScreen } from '../ui/screens';
+import { Friends } from './friends';
 import { bindInput } from './input';
-import { LOCAL, MatchController } from './match';
+import { LOCAL, MatchController, type Match } from './match';
 import * as store from './store';
 
 type Mode = 'loading' | 'menu' | 'setup' | 'walk' | 'sitting' | 'table';
@@ -31,7 +33,9 @@ export class Game {
   readonly director: Director;
   readonly audio = new GameAudio();
   readonly hud: Hud;
-  readonly match: MatchController;
+  /** Partie seule contre les bots ; `friends.match` pour une table en ligne. */
+  readonly solo: MatchController;
+  readonly friends: Friends;
   mode: Mode = 'loading';
   settings = store.loadSettings();
   setup = store.loadSetup();
@@ -42,6 +46,7 @@ export class Game {
   private readonly veil = h('div.veil');
   private cast: store.Seat[] = [];
   private felt = 'emeraude';
+  private place: PlaceId = 'casino';
   private zoomSeat: number | null = null;
   private busy = false;
   private lastActive = -1;
@@ -51,13 +56,13 @@ export class Game {
     this.director = new Director(this.stage);
     this.director.onSound = (c, v) => this.sound(c, v);
     const brain = new Brain();
-    this.match = new MatchController(this.stage, this.director, brain, {
+    this.solo = new MatchController(this.stage, this.director, brain, {
       view: (v, settled) => this.onView(v, settled),
       event: (e, v) => this.onEvent(e, v),
       dealEnd: (v) => this.onDealEnd(v),
       matchEnd: (v) => this.onMatchEnd(v),
-      refused: (m) => { this.audio.play('error'); this.hud.say(m, 3); },
-      save: (state) => store.saveMatch({ state, cast: this.cast, felt: this.felt }),
+      refused: (m) => this.refused(m),
+      save: (state) => store.saveMatch({ state, cast: this.cast, felt: this.felt, place: this.place }),
     });
     // Partie d'ambiance entre bots, visible derrière le menu.
     this.demo = new MatchController(this.stage, this.director, brain, {
@@ -70,7 +75,7 @@ export class Game {
       emote: (e) => this.emote(e), zoom: (s) => this.zoom(s), menu: () => this.pause(), notebook: () => this.notebook(),
       toggleSpeed: () => this.applySettings({ ...this.settings, fast: !this.settings.fast }),
       toggleSound: () => this.applySettings({ ...this.settings, muted: !this.settings.muted }),
-      sit: () => void this.sit(), ui: () => this.sound('ui'),
+      sit: (far) => void this.sit(far), ui: () => this.sound('ui'),
       rack: (groups) => {
         if (groups) this.stage.rack.show(groups);
         else this.stage.rack.hide();
@@ -78,10 +83,16 @@ export class Game {
       },
       pick: (keys, hovered) => { this.stage.rack.selected = new Set(keys); this.stage.rack.hovered = hovered; },
     });
+    this.friends = new Friends(this, new URLSearchParams(location.search));
     fill(ui, this.hud.root, this.screen, this.veil);
+    this.friends.mount(ui);
     this.stage.onStep = () => this.sound('step', 0.8);
     this.stage.onFrame = (dt) => this.frame(dt);
     bindInput(this);
+  }
+
+  get match(): Match {
+    return this.friends.active ? this.friends.match : this.solo;
   }
 
   async boot(onProgress: (f: number) => void): Promise<void> {
@@ -93,16 +104,28 @@ export class Game {
       await this.devStart(dev);
       return;
     }
+    const server = this.friends.findServer().then(() => { if (this.mode === 'menu') this.show(this.menu()); });
     await this.showMenu();
     this.stage.start();
+    // Lien d'invitation, ou table quittée sans le vouloir : on y retourne directement.
+    const code = dev.get('salon');
+    if (code !== null) {
+      await server;
+      if (this.friends.ticket?.code === code.toUpperCase()) this.friends.back();
+      else this.friends.open(code.slice(0, 8));
+    }
   }
 
   // ————————————————————————————————————————————— Navigation
 
-  async showMenu(): Promise<void> {
+  /** Remplace l'écran affiché par-dessus la scène, ou le vide. */
+  show(...el: HTMLElement[]): void {
+    fill(this.screen, ...el);
+  }
+  async showMenu(menu = true): Promise<void> {
     this.mode = 'menu';
     this.audio.setTrack('menu');
-    this.match.stop();
+    this.solo.stop();
     this.view = null;
     this.zoomSeat = null;
     this.hud.mode('off');
@@ -110,7 +133,7 @@ export class Game {
     this.stage.rig.mode = 'menu';
     this.stage.rig.zoomTarget = null;
     this.stage.rig.cut();
-    fill(this.screen, this.menu());
+    this.show(...(menu ? [this.menu()] : []));
     await this.startDemo();
   }
   private menu(): HTMLElement {
@@ -121,13 +144,37 @@ export class Game {
       resume: () => { this.sound('ui'); void this.resume(); },
       rules: () => { this.sound('ui'); rulesDialog(); },
       settings: () => { this.sound('ui'); this.openSettings(); },
+      friends: this.friends.server ? () => { this.sound('ui'); this.friends.open(); } : null,
+      back: this.friends.ticket && { code: this.friends.ticket.code, go: () => { this.sound('ui'); this.friends.back(); } },
     }, line);
+  }
+  backToMenu(): void {
+    void this.stage.showcase(null);
+    this.mode = 'menu';
+    this.stage.rig.mode = 'menu';
+    this.setDecor(this.setup.place, this.setup.felt);
+    this.show(this.menu());
+  }
+  home(): Promise<void> {
+    return this.mode === 'setup' ? Promise.resolve(this.backToMenu()) : this.curtain(() => this.showMenu());
+  }
+  /** Écran de préparation, personnage présenté devant la table. */
+  toSetup(): void {
+    this.mode = 'setup';
+    this.present({ id: this.setup.avatar, outfit: this.setup.outfit });
+  }
+  present(l: Look): void {
+    void this.stage.showcase({ id: l.id, outfit: l.outfit });
+  }
+  setDecor(place: PlaceId, felt: string): void {
+    this.stage.world.setFelt(store.feltColor(felt));
+    void place;
   }
 
   private async startDemo(): Promise<void> {
     this.demo.stop();
     const seats = shuffle([...PLAYABLE]).slice(0, 4).map(dress);
-    this.stage.world.setFelt(store.feltColor(this.setup.felt));
+    this.setDecor(this.friends.room?.options.place ?? this.setup.place, this.friends.room?.options.felt ?? this.setup.felt);
     await this.stage.setCast(seats, null);
     if (this.mode !== 'menu' && this.mode !== 'setup') return;
     const players = seats.map((s) => ({ name: castById(s.id).name, kind: 'bot' as const, level: 'intermediaire' as const }));
@@ -135,24 +182,17 @@ export class Game {
   }
 
   private openSetup(): void {
-    this.mode = 'setup';
-    const s = this.setup;
-    void this.stage.showcase({ id: s.avatar, outfit: s.outfit });
-    fill(this.screen, setupScreen(s, {
+    this.toSetup();
+    this.show(setupScreen(this.setup, {
       ui: () => this.sound('ui'),
       change: (next, what) => {
         this.setup = next;
         store.saveSetup(next);
-        if (what === 'avatar') void this.stage.showcase({ id: next.avatar, outfit: next.outfit });
-        if (what === 'felt') this.stage.world.setFelt(store.feltColor(next.felt));
+        if (what === 'avatar') this.present({ id: next.avatar, outfit: next.outfit });
+        if (what === 'table') this.setDecor(next.place, next.felt);
       },
       emote: (e) => this.stage.previewEmote(e),
-      back: () => {
-        void this.stage.showcase(null);
-        this.mode = 'menu';
-        this.stage.rig.mode = 'menu';
-        fill(this.screen, this.menu());
-      },
+      back: () => this.backToMenu(),
       walk: () => this.confirmNew(() => void this.enter(false)),
       sit: () => this.confirmNew(() => void this.enter(true)),
     }));
@@ -164,7 +204,7 @@ export class Game {
       h('button.primary', { onclick: () => { d.close(); go(); } }, 'Nouvelle partie'), h('button.ghost', { onclick: () => d.close() }, 'Garder ma partie'))]);
   }
 
-  private async curtain(work: () => Promise<void>): Promise<void> {
+  async curtain(work: () => Promise<void>): Promise<void> {
     this.veil.classList.add('on');
     await new Promise((r) => setTimeout(r, 380));
     try {
@@ -192,20 +232,56 @@ export class Game {
     if (giant >= 0 && order.length > 2) [order[giant], order[middle]] = [order[middle]!, order[giant]!];
     this.cast = [{ id: s.avatar, outfit: s.outfit }, ...order.map(dress)];
     this.felt = s.felt;
+    this.place = s.place;
   }
 
-  private async install(): Promise<void> {
+  private async install(names = this.cast.map((c, i) => (i === 0 ? 'Toi' : castById(c.id).name)), chair = 0): Promise<void> {
     this.demo.stop();
-    this.match.stop();
+    this.solo.stop();
     await this.stage.showcase(null);
-    this.stage.world.setFelt(store.feltColor(this.felt));
-    await this.stage.setCast(this.cast, LOCAL);
+    this.setDecor(this.place, this.felt);
+    await this.stage.setCast(this.cast, LOCAL, chair);
     this.stage.rig.zoomTarget = null;
     this.stage.rig.blind = false;
-    this.hud.setSeats(this.cast.map((c, i) => (i === 0 ? 'Toi' : castById(c.id).name)));
+    this.hud.setSeats(names);
     this.hud.setEmotes(castById(this.cast[LOCAL]!.id));
     this.lastActive = -1;
     fill(this.screen);
+  }
+
+  // ————————————————————————————————————————————— Table entre amis
+
+  async installOnline(cast: Look[], names: string[], o: { place: PlaceId; felt: string }, chair: number): Promise<void> {
+    this.cast = cast.map((l) => ({ ...l }));
+    this.felt = o.felt;
+    this.place = o.place;
+    this.mode = 'loading';
+    this.hud.mode('off');
+    await this.install(names, chair);
+  }
+  walkIn(rank: number): void {
+    this.stage.enterOnFoot(rank);
+    this.mode = 'walk';
+    this.hud.waiting(null);
+    this.hud.mode('walk');
+  }
+  /** Tout le monde est assis : l'interface de jeu prend place. */
+  atTable(): void {
+    this.mode = 'table';
+    this.audio.setTrack('partie');
+    this.hud.mode('table');
+    this.hud.setRevealed(true);
+    this.stage.rig.recenter();
+    this.hint('regard', 'Glisse pour regarder autour de toi', 5);
+  }
+  friendEmote(a: SeatActor, kind: Emote): void {
+    a.char.playEmote(kind);
+    if (kind === 'applaudir' || kind === 'sourcil') this.audio.play('clap', 0.6);
+    if (kind === 'rire') this.audio.play('laugh', 0.7);
+  }
+  refused(message: string): void {
+    this.audio.play('error');
+    this.hud.say(message, 3);
   }
 
   /** Entrée à pied dans le salon, ou directement à sa place. */
@@ -220,19 +296,20 @@ export class Game {
         this.stage.seatLocal();
         this.sound('chair', 0.7);
       } else {
-        this.stage.enterOnFoot();
-        this.mode = 'walk';
-        this.hud.mode('walk');
+        this.walkIn(0);
       }
     });
     this.busy = false;
     if (direct) await this.begin();
   }
-  async sit(): Promise<void> {
-    if (this.mode !== 'walk' || !this.stage.canSit) return;
+  /** S'assoit à sa place ; `far` : sans attendre d'en être tout près. */
+  async sit(far = false): Promise<void> {
+    if (this.mode !== 'walk' || (!this.stage.canSit && !far)) return;
     this.mode = 'sitting';
-    this.hud.mode('off');
-    await this.stage.sitDown(() => this.sound('chair'));
+    this.hud.waiting('');
+    const done = this.stage.sitDown(() => this.sound('chair'));
+    if (this.friends.active) return this.friends.sit(done);
+    await done;
     if (this.mode === 'sitting') await this.begin();
   }
   private async begin(opts: Partial<MatchOptions> = {}, config = this.matchConfig()): Promise<void> {
@@ -242,7 +319,7 @@ export class Game {
     this.hud.setRevealed(false);
     this.stage.rig.recenter();
     this.hint('regard', 'Glisse pour regarder autour de toi', 5);
-    await this.match.start(config, opts);
+    await this.solo.start(config, opts);
   }
 
   private async resume(): Promise<void> {
@@ -251,6 +328,7 @@ export class Game {
     this.busy = true;
     this.cast = saved.cast;
     this.felt = saved.felt;
+    this.place = saved.place;
     await this.curtain(async () => {
       await this.install();
       this.stage.seatLocal();
@@ -258,13 +336,13 @@ export class Game {
       this.audio.setTrack('partie');
       this.hud.mode('table');
       this.hud.setRevealed(true);
-      this.match.resume(saved.state);
+      this.solo.resume(saved.state);
     });
     this.busy = false;
   }
 
   private async rematch(): Promise<void> {
-    const config = this.match.config;
+    const config = this.solo.config;
     if (!config || this.busy) return;
     fill(this.screen);
     this.stage.rig.recenter();
@@ -294,7 +372,7 @@ export class Game {
 
   // ————————————————————————————————————————————— Partie
 
-  private onView(v: SeatView, settled: boolean): void {
+  onView(v: SeatView, settled: boolean): void {
     this.view = v;
     if (v.legal.type !== 'play' && v.phase !== 'playing') this.select(null);
     this.hud.update(v, settled);
@@ -321,7 +399,7 @@ export class Game {
     }
   }
 
-  private onEvent(e: SeatEvent, v: SeatView): void {
+  onEvent(e: SeatEvent, v: SeatView): void {
     const name = (i: number) => v.players[i]!.name;
     const did = (i: number, you: string, they: string) => (i === LOCAL ? `Tu ${you}` : `${name(i)} ${they}`);
     switch (e.type) {
@@ -375,7 +453,7 @@ export class Game {
   /** Les bots réagissent à ce que tout le monde peut voir. */
   private reactToTrick(winner: number, v: SeatView): void {
     for (const [i, a] of this.stage.actors.entries()) {
-      if (a.local) continue;
+      if (!a.reacts) continue;
       const bid = v.bids[i], won = v.won[i]!;
       if (bid === null || bid === undefined) continue;
       if (i === winner && won > bid) a.char.setExpression({ smile: -0.7, brow: -0.5 });
@@ -384,7 +462,7 @@ export class Game {
     }
   }
 
-  private onDealEnd(v: SeatView): Promise<void> {
+  onDealEnd(v: SeatView): Promise<void> {
     this.view = v;
     this.hud.update(v, false);
     this.unzoom();
@@ -398,12 +476,13 @@ export class Game {
       el.querySelector<HTMLElement>('button.primary')?.focus({ preventScroll: true });
     });
   }
-  private onMatchEnd(v: SeatView): void {
+  onMatchEnd(v: SeatView): void {
     this.view = v;
-    store.clearMatch();
+    const online = this.friends.active;
+    if (!online) store.clearMatch();
     this.hud.update(v, false);
     this.unzoom();
-    const final = () => fill(this.screen, finalScreen(v, {
+    const final = () => online ? this.friends.showFinal(v) : fill(this.screen, finalScreen(v, {
       rematch: () => { this.sound('ui'); void this.rematch(); },
       home: () => { this.sound('ui'); void this.curtain(() => this.showMenu()); },
       notebook: () => this.notebook(),
@@ -440,8 +519,7 @@ export class Game {
     const me = this.stage.local;
     return me && me.selected !== null ? me.hand[me.selected]?.face ?? null : null;
   }
-  /** Carte proposée d'office parce qu'elle est seule permise : un toucher isolé ne doit pas la jouer. */
-  /** Toucher une carte : la première fois la choisit, la seconde la joue. */
+  /** Toucher une carte la choisit, sans jamais la jouer : c'est le rôle du bouton « Jouer ». */
   tapCard(card: Card): void {
     this.select(card);
   }
@@ -492,10 +570,11 @@ export class Game {
     const { actors, local } = this.stage;
     if (!local) return;
     local.char.playEmote(kind);
+    this.friends.emote(kind);
     if (kind === 'applaudir' || kind === 'sourcil') this.audio.play('clap', kind === 'sourcil' ? 0.5 : 1);
     if (kind === 'rire') this.audio.play('laugh');
     const eye = this.stage.rig.eye();
-    for (const a of actors) if (!a.local) {
+    for (const a of actors) if (a.reacts) {
       a.attention = eye;
       a.lookNow('attention', 2.5);
       const r = Math.random();
@@ -523,17 +602,18 @@ export class Game {
       sound: () => this.applySettings({ ...this.settings, muted: !this.settings.muted }),
       speed: () => this.applySettings({ ...this.settings, fast: !this.settings.fast }),
       rules: rulesDialog, settings: () => this.openSettings(), notebook: this.view ? () => this.notebook() : null,
-      quit: () => void this.leave(),
+      quit: () => void this.leave(), online: this.friends.active,
     });
   }
   /** Se lève de table avant de retrouver le salon. */
   private async leave(): Promise<void> {
     if (this.busy) return;
+    this.friends.end(this.friends.active);
     if (this.mode === 'table') {
       this.busy = true;
       this.mode = 'sitting';
       this.unzoom();
-      this.match.stop();
+      this.solo.stop();
       this.hud.mode('off');
       fill(this.screen);
       await this.stage.standUp(() => this.sound('chair', 0.8));
@@ -542,7 +622,9 @@ export class Game {
     await this.curtain(() => this.showMenu());
   }
   private openSettings(): void {
-    settingsDialog(this.settings, (s) => this.applySettings(s), { resetHelp: store.resetHints });
+    settingsDialog(this.settings, (s) => this.applySettings(s), {
+      resetHelp: store.resetHints, server: this.friends.serverField(() => { if (this.mode === 'menu') this.show(this.menu()); }),
+    });
   }
   private applySettings(s: store.Settings): void {
     const o = this.settings;
@@ -575,10 +657,11 @@ export class Game {
   private frame(dt: number): void {
     const { rig, actors, local } = this.stage;
     this.hud.tick(dt);
+    this.friends.tick(dt);
     if (this.mode === 'walk') {
       this.hud.walking(this.stage.canSit, this.touch);
       const head = local!.headPosition();
-      for (const a of actors) if (!a.local) a.attention = head;
+      for (const a of actors) if (!a.local && a.seated) a.attention = head;
       return;
     }
     if (this.mode !== 'table') return;

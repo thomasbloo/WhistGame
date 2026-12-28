@@ -18,7 +18,7 @@ export interface HudActions {
   notebook(): void;
   toggleSpeed(): void;
   toggleSound(): void;
-  sit(): void;
+  sit(far?: boolean): void;
   /** Jetons à présenter sur le tapis, ou null pour les ranger. */
   rack(groups: RackItem[][] | null): void;
   pick(selected: string[], hovered: string | null): void;
@@ -67,6 +67,7 @@ export class Hud {
     onclick: (e: MouseEvent) => { if (this.peekArmed || e.detail === 0) this.showTrump(false); } });
   private peekArmed = false;
   private seats: HTMLElement[] = [];
+  private lost: boolean[] = [];
   private widths: (number | null)[] = [];
   private toolsTop = Infinity;
   private view: SeatView | null = null;
@@ -132,13 +133,20 @@ export class Hud {
 
   // ————————————————————————————————————————————— À pied
 
+  /** Texte affiché une fois en route vers sa chaise ; '' n'affiche rien, null rend les consignes de marche. */
+  waiting(text: string | null): void {
+    this.walk.dataset.key = text === null ? '' : 'attente';
+    this.walk.hidden = text === '';
+    fill(this.walk, text && h('p', { role: 'status' }, text));
+  }
   walking(canSit: boolean, touch: boolean): void {
     const key = `${canSit}${touch}`;
     if (this.walk.dataset.key === key) return;
     this.walk.dataset.key = key;
     fill(this.walk,
       h('p', null, canSit ? 'Ta place t’attend.' : touch ? 'Pouce gauche pour marcher, droit pour regarder' : 'ZQSD ou flèches pour marcher, souris pour regarder'),
-      canSit && h('button.primary', { onclick: () => this.on.sit() }, icon('chair'), touch ? 'S’asseoir' : 'S’asseoir (E)'));
+      canSit && h('button.primary', { onclick: () => this.on.sit() }, icon('chair'), touch ? 'S’asseoir' : 'S’asseoir (E)'),
+      !canSit && h('button.ghost', { onclick: () => this.on.sit(true) }, icon('chair'), 'Rejoindre ma chaise'));
   }
 
   // ————————————————————————————————————————————— Table
@@ -146,6 +154,11 @@ export class Hud {
   setSeats(names: string[]): void {
     this.seats = names.map((n, i) => (i === 0 ? this.mine : h('button.seat.plate', { 'aria-label': `Regarder ${n}`, onclick: () => this.on.zoom(i) })));
     fill(this.plates, this.seats.slice(1));
+  }
+  /** Entre amis : qui a perdu la connexion, qui a été remplacé par un bot. */
+  setPresence(list: ('humain' | 'absent' | 'bot')[]): void {
+    this.lost = list.map((w) => w === 'absent');
+    if (this.view) this.render();
   }
   placeSeat(i: number, x: number, y: number, visible: boolean, pinned: boolean): void {
     const el = this.seats[i];
@@ -259,8 +272,8 @@ export class Hud {
     const front = v.blind && this.revealed && v.phase !== 'dealEnd' && v.phase !== 'matchEnd';
     const shown = v.trick.find((t) => t.seat === i)?.card ?? (front ? v.hands[i]?.[0] : null) ?? null;
     const played = v.trick.some((t) => t.seat === i);
-    fill(el, (front || played) && miniCard(shown), v.dealer === i && h('span.dealer', { title: 'Donneur' }, 'D'), h('span.name', null, name), h('span.score', null, text));
-    el.setAttribute('aria-label', `${name}, ${bidText(won, bid)}${shown !== null ? `, ${played ? 'a joué' : 'carte au front'} ${cardName(shown)}` : ''}${v.dealer === i ? ', donneur' : ''}${active ? ', à son tour' : ''}`);
+    fill(el, (front || played) && miniCard(shown), v.dealer === i && h('span.dealer', { title: 'Donneur' }, 'D'), h('span.name', null, name), this.lost[i] && h('small', null, 'absent'), h('span.score', null, text));
+    el.setAttribute('aria-label', `${name}, ${bidText(won, bid)}${shown !== null ? `, ${played ? 'a joué' : 'carte au front'} ${cardName(shown)}` : ''}${v.dealer === i ? ', donneur' : ''}${this.lost[i] ? ', connexion perdue' : ''}${active ? ', à son tour' : ''}`);
   }
 
   private open(kind: string, ...children: Parameters<typeof fill>[1][]): void {

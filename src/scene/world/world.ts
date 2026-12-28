@@ -5,6 +5,7 @@ import {
 import { fetchGz } from '../characters/model';
 import type { Geo, MatKey } from './geo';
 import { feltTexture, liveMaterial, loadTextures, staticMaterial, type TextureSet } from './materials';
+import { CASINO, type Place } from './place';
 import { LAMP_Y, TABLE, buildChair, buildRoom, buildTable } from './room';
 
 export interface Chair {
@@ -24,6 +25,7 @@ function toGeometry(g: { position: number[]; normal: number[]; uv: number[]; col
 
 /** Le salon : décor précalculé, table, fauteuils, éclairage de la partie. */
 export class World {
+  place: Place = CASINO;
   readonly scene = new Scene();
   readonly table = new Group();
   readonly chairs: Chair[] = [];
@@ -142,11 +144,11 @@ export class World {
   }
 
   /** Dispose les fauteuils ; angle 0 = sud, sens horaire vu du dessus. */
-  setSeats(count: number, facing = false): void {
+  setSeats(count: number, facing = false, base = 0): void {
     for (const c of this.chairs) c.root.removeFromParent();
     this.chairs.length = 0;
     for (let i = 0; i < count; i++) {
-      const angle = seatAngle(i, count, facing);
+      const angle = base + seatAngle(i, count, facing);
       const root = new Group();
       for (const p of this.chairParts) {
         const m = new Mesh(p.geometry, p.material);
@@ -204,10 +206,11 @@ export const CHAIR_R = 1.24;
  * Angle d'un siège, sens horaire. Face au joueur local, les adversaires se resserrent un peu
  * vers le fond de la table : leurs visages tiennent dans son champ de vision.
  */
+export const spread = (count: number): number => (count === 3 ? 0.62 : 0.79);
 export function seatAngle(seat: number, count: number, facing = false): number {
   const t = (seat / count) * Math.PI * 2;
   if (!facing || seat === 0) return -t;
-  return -(Math.PI + (t - Math.PI) * (count === 3 ? 0.62 : 0.79));
+  return -(Math.PI + (t - Math.PI) * spread(count));
 }
 export const seatDir = (angle: number, out = new Vector3()): Vector3 => out.set(Math.sin(angle), 0, Math.cos(angle));
 

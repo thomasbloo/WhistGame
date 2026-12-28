@@ -1,5 +1,5 @@
 import { MathUtils, PerspectiveCamera, Quaternion, Raycaster, Vector2, Vector3 } from 'three';
-import { COLLIDERS, ROOM } from './world/room';
+import { CASINO, type Place } from './world/place';
 
 const { clamp, damp, lerp, degToRad } = MathUtils;
 
@@ -7,6 +7,7 @@ export type SeatStance = 'neutral' | 'hand' | 'table';
 
 /** Caméra unique : plan de menu, troisième personne, puis regard assis. */
 export class CameraRig {
+  place: Place = CASINO;
   readonly camera = new PerspectiveCamera(50, 1, 0.03, 40);
   mode: 'menu' | 'walk' | 'seat' | 'showcase' | 'free' = 'menu';
   /** Personnage présenté pendant la préparation. */
@@ -172,12 +173,9 @@ export class CameraRig {
       const head = this.follow.clone().add(new Vector3(0, this.headY, 0));
       const dir = new Vector3(Math.sin(this.walkYaw) * Math.cos(this.walkPitch), Math.sin(this.walkPitch), Math.cos(this.walkYaw) * Math.cos(this.walkPitch));
       const side = new Vector3(Math.cos(this.walkYaw), 0, -Math.sin(this.walkYaw)).multiplyScalar((port ? 0.12 : 0.46) * (1 - 0.8 * MathUtils.smoothstep(this.follow.z, 3.2, 4.6)));
-      const dist = freeDistance(head, dir, port ? 2.9 : 2.6);
+      const dist = freeDistance(this.place, head, dir, port ? 2.9 : 2.6);
       tp.copy(head).addScaledVector(dir, dist).addScaledVector(side, Math.min(1, dist));
-      tp.x = clamp(tp.x, -ROOM.x + 0.25, ROOM.x - 0.25);
-      // Portes ouvertes : la caméra peut rester en retrait, sur le seuil.
-      tp.z = clamp(tp.z, -ROOM.z + 0.25, inDoorway(tp.x) ? ROOM.z + 2.4 : ROOM.z - 0.25);
-      tp.y = clamp(tp.y, 0.35, ROOM.h - 0.35);
+      this.place.boundCamera(tp);
       lookQuat(tq, tp, head.clone().addScaledVector(side, 0.8).add(new Vector3(0, -0.12, 0)));
       const b = MathUtils.smootherstep(this.seatBlend, 0, 1);
       wantPos.lerpVectors(tp, seatPos, b);
@@ -218,18 +216,15 @@ function lookQuat(q: Quaternion, from: Vector3, to: Vector3): void {
     .multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.atan2(d.y, Math.hypot(d.x, d.z))));
 }
 
-const inDoorway = (x: number): boolean => Math.abs(x) < 0.95;
-
 /** Rapproche la caméra si un mur ou un meuble haut la gêne. */
-function freeDistance(o: Vector3, d: Vector3, max: number): number {
+function freeDistance(place: Place, o: Vector3, d: Vector3, max: number): number {
   let best = max;
   for (let t = 0.3; t <= max; t += 0.1) {
     const x = o.x + d.x * t, z = o.z + d.z * t, y = o.y + d.y * t;
-    const wall = Math.abs(x) > ROOM.x - 0.22 || (Math.abs(z) > ROOM.z - 0.22 && !(z > 0 && inDoorway(x))) || y < 0.3 || y > ROOM.h - 0.3;
-    const furniture = y < 1.05 && COLLIDERS.some((c) => (c.kind === 'circle'
+    const furniture = y < 1.05 && place.colliders.some((c) => (c.kind === 'circle'
       ? Math.hypot(x - c.x, z - c.z) < c.r + 0.1
       : Math.abs(x - c.x) < c.hx + 0.1 && Math.abs(z - c.z) < c.hz + 0.1));
-    if (wall || furniture) {
+    if (place.solid(x, y, z) || furniture) {
       best = t - 0.12;
       break;
     }

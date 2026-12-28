@@ -1,5 +1,6 @@
 import type { Settings, Setup } from '../app/store';
-import { FELTS } from '../app/store';
+import { FELTS, PLACES, placeOf } from '../app/store';
+import type { TableOptions } from '../net/protocol';
 import { SUIT_NAME } from '../engine/cards';
 import { winnersOf } from '../engine/game';
 import { HOUSE_RULES, maxHandSize, roundSequence, type BotLevel, type ForeheadMode, type RoundMode } from '../engine/rules';
@@ -23,6 +24,10 @@ const sun = (): HTMLElement => {
 export interface MenuActions {
   play(): void;
   resume(): void;
+  /** Absent tant qu'aucun serveur de parties n'est configuré. */
+  friends: (() => void) | null;
+  /** Table entre amis à retrouver après une coupure. */
+  back: { code: string; go(): void } | null;
   rules(): void;
   settings(): void;
 }
@@ -30,32 +35,34 @@ export function menuScreen(on: MenuActions, saved: string | null): HTMLElement {
   return h('section.menu', { 'aria-label': 'Menu principal' },
     h('header', null, sun(), h('h1', null, 'Whist Game'), h('p.tag', null, 'Annonce tes plis. Tiens parole. Surveille leurs regards.')),
     h('nav', null,
-      saved && h('button.primary.big', { onclick: on.resume }, 'Reprendre la partie', h('small', null, saved)),
-      h(saved ? 'button.ghost.big' : 'button.primary.big', { onclick: on.play }, 'Jouer contre les bots'),
+      on.back && h('button.primary.big', { onclick: on.back.go }, 'Retrouver mes amis', h('small', null, `Table ${on.back.code}`)),
+      saved && h(on.back ? 'button.ghost.big' : 'button.primary.big', { onclick: on.resume }, 'Reprendre la partie', h('small', null, saved)),
+      h(saved || on.back ? 'button.ghost.big' : 'button.primary.big', { onclick: on.play }, 'Jouer contre les bots'),
+      on.friends && h('button.ghost.big', { onclick: on.friends }, 'Jouer entre amis'),
       h('div.pair', null, h('button.ghost', { onclick: on.rules }, 'Règles'), h('button.ghost', { onclick: on.settings }, 'Réglages'))));
 }
 
 // ————————————————————————————————————————————— Préparation
 
 export interface SetupActions {
-  change(s: Setup, what: 'avatar' | 'felt' | 'rules'): void;
+  change(s: Setup, what: 'avatar' | 'table' | 'rules'): void;
   walk(): void;
   sit(): void;
   back(): void;
   ui(): void;
   emote(e: Emote): void;
 }
-const LEVELS: { id: BotLevel; name: string; text: string }[] = [
+export const LEVELS: { id: BotLevel; name: string; text: string }[] = [
   { id: 'facile', name: 'Facile', text: 'Ils annoncent au flair et se trompent.' },
   { id: 'intermediaire', name: 'Intermédiaire', text: 'Ils pèsent leur main et économisent leurs atouts.' },
   { id: 'difficile', name: 'Difficile', text: 'Ils retiennent chaque carte jouée et calculent.' },
 ];
-const MODES: { id: RoundMode; name: string }[] = [{ id: 'montee', name: 'Montée' }, { id: 'aller-retour', name: 'Aller-retour' }];
+export const MODES: { id: RoundMode; name: string }[] = [{ id: 'montee', name: 'Montée' }, { id: 'aller-retour', name: 'Aller-retour' }];
 const FRONTS: { id: ForeheadMode; name: string }[] = [
   { id: 'toujours', name: 'Chaque donne à 1' }, { id: 'premiere', name: 'Première donne uniquement' }, { id: 'desactivee', name: 'Désactivée' },
 ];
 
-const dot = (c: CastMember, i: number): HTMLElement => h('span.dot.large', { style: `--a:${c.outfits[i]!.swatch[0]};--b:${c.outfits[i]!.swatch[1]}` });
+export const dot = (c: CastMember, i: number): HTMLElement => h('span.dot.large', { style: `--a:${c.outfits[i]!.swatch[0]};--b:${c.outfits[i]!.swatch[1]}` });
 
 export function sequenceText(max: number, mode: RoundMode): string {
   const seq = roundSequence(max, mode);
@@ -64,61 +71,76 @@ export function sequenceText(max: number, mode: RoundMode): string {
   return `${f(seq.slice(0, max))}, puis ${max > 5 ? `${max - 1}, …, 2, 1` : seq.slice(max).join(', ')}`;
 }
 
+const choice = <T extends string | number>(label: string, list: readonly { id: T; name: string; off?: boolean }[], value: T, set: (v: T) => void) =>
+  h('fieldset', null, h('legend', null, label), h('div.seg', { role: 'radiogroup', 'aria-label': label }, list.map((o) =>
+    h('button', { role: 'radio', 'aria-checked': String(o.id === value), disabled: o.off, onclick: () => set(o.id) }, o.name))));
+
+/** Personnage, tenue et gestes : les mêmes seul ou entre amis. */
+export function characterFields(s: { avatar: string; outfit: number }, set: (p: { avatar?: string; outfit: number }) => void, emote: (e: Emote) => void): HTMLElement[] {
+  const who = PLAYABLE.find((c) => c.id === s.avatar) ?? PLAYABLE[0]!;
+  return [
+    h('div.who', null, h('h2', null, who.name), h('p.epithet', null, who.title), h('p.blurb', null, who.blurb)),
+    h('fieldset', null, h('legend.sr', null, 'Personnage'), h('div.faces', { role: 'radiogroup', 'aria-label': 'Personnage' }, PLAYABLE.map((c) =>
+      h('button.person', { role: 'radio', 'aria-checked': String(c.id === s.avatar), onclick: () => set({ avatar: c.id, outfit: c.id === s.avatar ? s.outfit : c.outfit }) },
+        dot(c, c.outfit), c.name)))),
+    h('fieldset', null, h('legend', null, 'Tenue'), h('div.wardrobe', { role: 'radiogroup', 'aria-label': 'Tenue' }, who.outfits.map((o, i) =>
+      h('button.person', { role: 'radio', 'aria-checked': String(i === s.outfit), onclick: () => set({ outfit: i }) },
+        dot(who, i), h('span', null, o.name, h('small', null, COLLECTIONS[i])))))),
+    h('fieldset', null, h('legend', null, 'Essayer un geste'), h('div.gestures', null, [...emotesOf(who)].reverse().map((e) =>
+      h('button.gesture', { title: e.label, 'aria-label': e.label, onclick: () => emote(e.kind) }, h('span', { 'aria-hidden': 'true' }, e.glyph))))),
+    h('p.note', null, 'Glisse sur le personnage pour le faire tourner.'),
+  ];
+}
+
+/** Lieu, tapis et règles. `least` : nombre d'amis déjà assis, en dessous duquel on ne peut pas descendre. */
+export function tableFields(s: TableOptions, change: (p: Partial<TableOptions>, what: 'table' | 'rules') => void, least = 0): HTMLElement[] {
+  const limit = maxHandSize(s.players), max = Math.min(limit, s.maxHand ?? limit);
+  return [
+    h('fieldset', null, h('legend', null, 'Lieu'), h('div.places', { role: 'radiogroup', 'aria-label': 'Lieu' }, PLACES.map((p) =>
+      h('button.person', { role: 'radio', 'aria-checked': String(p.id === s.place), onclick: () => change({ place: p.id }, 'table') }, h('span', null, p.name, h('small', null, p.text)))))),
+    h('fieldset', null, h('legend', null, 'Tapis'), h('div.people', { role: 'radiogroup', 'aria-label': 'Tapis' }, FELTS.map((f) =>
+      h('button.person', { role: 'radio', 'aria-checked': String(f.id === s.felt), onclick: () => change({ felt: f.id }, 'table') },
+        h('span.dot.large', { style: `--a:${f.swatch};--b:${f.swatch}` }), f.name)))),
+    choice('Joueurs autour de la table', [3, 4, 5, 6].map((n) => ({ id: n, name: String(n), off: n < least })), s.players,
+      (n) => change({ players: n, maxHand: s.maxHand === null ? null : Math.min(s.maxHand, maxHandSize(n)) }, 'rules')),
+    choice('Niveau des bots', LEVELS, s.level, (level) => change({ level }, 'rules')),
+    h('p.note', null, LEVELS.find((l) => l.id === s.level)!.text),
+    h('fieldset', null, h('legend', null, 'Cartes à la plus grande donne'),
+      h('div.stepper', null,
+        h('button.num', { disabled: max <= 1, 'aria-label': 'Moins', onclick: () => change({ maxHand: max - 1 }, 'rules') }, '−'),
+        h('output', { 'aria-live': 'polite' }, max),
+        h('button.num', { disabled: max >= limit, 'aria-label': 'Plus', onclick: () => change({ maxHand: max + 1 >= limit ? null : max + 1 }, 'rules') }, '+'),
+        h('span.note', null, `Limite à ${s.players} joueurs : ${limit}`))),
+    choice('Déroulé', MODES, s.mode, (mode) => change({ mode }, 'rules')),
+    choice('Carte sur le front', FRONTS, s.forehead, (forehead) => change({ forehead }, 'rules')),
+    tableSummary(s),
+  ];
+}
+export function tableSummary(s: TableOptions): HTMLElement {
+  const max = Math.min(maxHandSize(s.players), s.maxHand ?? 99), seq = roundSequence(max, s.mode);
+  return h('p.summary', null, h('b', null, plural(seq.length, 'donne')), ` · ${plural(seq.reduce((a, b) => a + b, 0), 'pli')}`, h('br'), `Cartes par joueur : ${sequenceText(max, s.mode)}.`,
+    seq.some((n) => n * s.players === 52) && [h('br'), `La donne à ${52 / s.players} cartes épuise le paquet : l’atout s’y choisit aux enchères.`]);
+}
+export const tabBar = <T extends string>(tabs: readonly (readonly [T, string])[], current: T, pick: (t: T) => void): HTMLElement => h('div.tabs', { role: 'tablist' }, tabs.map(([id, name]) =>
+  h('button', { role: 'tab', 'aria-selected': String(current === id), onclick: () => pick(id) }, name)));
+
 export function setupScreen(initial: Setup, on: SetupActions): HTMLElement {
-  const s = { ...initial };
-  const root = h('section.setup', { 'aria-label': 'Composer la partie' });
+  const s: Setup = { ...initial };
+  const root = h('section.setup', { 'aria-label': 'Préparer la partie' });
   let tab: 'moi' | 'partie' = 'moi';
-  const change = (patch: Partial<Setup>, what: 'avatar' | 'felt' | 'rules') => {
+  const change = (patch: Partial<Setup>, what: 'avatar' | 'table' | 'rules') => {
     Object.assign(s, patch);
     on.ui();
     on.change({ ...s }, what);
     draw();
   };
-  const choice = <T extends string | number>(label: string, list: { id: T; name: string }[], value: T, set: (v: T) => void) =>
-    h('fieldset', null, h('legend', null, label), h('div.seg', { role: 'radiogroup', 'aria-label': label }, list.map((o) =>
-      h('button', { role: 'radio', 'aria-checked': String(o.id === value), onclick: () => set(o.id) }, o.name))));
-
   const draw = () => {
     const keep = root.querySelector('.scroll')?.scrollTop ?? 0;
-    const limit = maxHandSize(s.players);
-    const max = Math.min(limit, s.maxHand ?? limit);
-    const seq = roundSequence(max, s.mode);
-    const who = PLAYABLE.find((c) => c.id === s.avatar) ?? PLAYABLE[0]!;
-    const auctions = seq.filter((n) => n * s.players === 52).length;
     fill(root,
       h('header', null, h('button.round', { 'aria-label': 'Retour', onclick: on.back }, icon('close')),
-        h('div.tabs', { role: 'tablist' }, ([['moi', 'Ton personnage'], ['partie', 'La table']] as const).map(([id, name]) =>
-          h('button', { role: 'tab', 'aria-selected': String(tab === id), onclick: () => { tab = id; on.ui(); draw(); } }, name)))),
-      h('div.scroll', null, tab === 'moi' ? [
-        h('div.who', null, h('h2', null, who.name), h('p.epithet', null, who.title), h('p.blurb', null, who.blurb)),
-        h('fieldset', null, h('legend.sr', null, 'Personnage'), h('div.faces', { role: 'radiogroup', 'aria-label': 'Personnage' }, PLAYABLE.map((c) =>
-          h('button.person', { role: 'radio', 'aria-checked': String(c.id === s.avatar), onclick: () => change({ avatar: c.id, outfit: c.id === s.avatar ? s.outfit : c.outfit }, 'avatar') },
-            dot(c, c.outfit), c.name)))),
-        h('fieldset', null, h('legend', null, 'Tenue'), h('div.wardrobe', { role: 'radiogroup', 'aria-label': 'Tenue' }, who.outfits.map((o, i) =>
-          h('button.person', { role: 'radio', 'aria-checked': String(i === s.outfit), onclick: () => change({ outfit: i }, 'avatar') },
-            dot(who, i), h('span', null, o.name, h('small', null, COLLECTIONS[i])))))),
-        h('fieldset', null, h('legend', null, 'Essayer un geste'), h('div.gestures', null, [...emotesOf(who)].reverse().map((e) =>
-          h('button.gesture', { title: e.label, 'aria-label': e.label, onclick: () => on.emote(e.kind) }, h('span', { 'aria-hidden': 'true' }, e.glyph))))),
-        h('p.note', null, 'Glisse sur le personnage pour le faire tourner.'),
-      ] : [
-        h('fieldset', null, h('legend', null, 'Tapis'), h('div.people', { role: 'radiogroup', 'aria-label': 'Tapis' }, FELTS.map((f) =>
-          h('button.person', { role: 'radio', 'aria-checked': String(f.id === s.felt), onclick: () => change({ felt: f.id }, 'felt') },
-            h('span.dot.large', { style: `--a:${f.swatch};--b:${f.swatch}` }), f.name)))),
-        choice('Joueurs autour de la table', [3, 4, 5, 6].map((n) => ({ id: n, name: String(n) })), s.players, (n) => change({ players: n, maxHand: s.maxHand === null ? null : Math.min(s.maxHand, maxHandSize(n)) }, 'rules')),
-        choice('Niveau des bots', LEVELS, s.level, (level) => change({ level }, 'rules')),
-        h('p.note', null, LEVELS.find((l) => l.id === s.level)!.text),
-        h('fieldset', null, h('legend', null, 'Cartes à la plus grande donne'),
-          h('div.stepper', null,
-            h('button.num', { disabled: max <= 1, 'aria-label': 'Moins', onclick: () => change({ maxHand: max - 1 }, 'rules') }, '−'),
-            h('output', { 'aria-live': 'polite' }, max),
-            h('button.num', { disabled: max >= limit, 'aria-label': 'Plus', onclick: () => change({ maxHand: max + 1 >= limit ? null : max + 1 }, 'rules') }, '+'),
-            h('span.note', null, `Limite à ${s.players} joueurs : ${limit}`))),
-        choice('Déroulé', MODES, s.mode, (mode) => change({ mode }, 'rules')),
-        choice('Carte sur le front', FRONTS, s.forehead, (forehead) => change({ forehead }, 'rules')),
-        h('p.summary', null, h('b', null, plural(seq.length, 'donne')), ` · ${plural(seq.reduce((a, b) => a + b, 0), 'pli')}`, h('br'), `Cartes par joueur : ${sequenceText(max, s.mode)}.`,
-          auctions > 0 && [h('br'), `La donne à ${52 / s.players} cartes épuise le paquet : l’atout s’y choisit aux enchères.`]),
-      ]),
-      h('footer', null, h('button.primary', { onclick: on.walk }, 'Entrer dans le salon'), h('button.ghost', { onclick: on.sit }, 'S’asseoir directement')));
+        tabBar([['moi', 'Ton personnage'], ['partie', 'La table']], tab, (t) => { tab = t; on.ui(); draw(); })),
+      h('div.scroll', null, tab === 'moi' ? characterFields(s, (p) => change(p, 'avatar'), on.emote) : tableFields(s, change)),
+      h('footer', null, h('button.primary', { onclick: on.walk }, placeOf(s.place).enter), h('button.ghost', { onclick: on.sit }, 'S’asseoir directement')));
     root.querySelector('.scroll')!.scrollTop = keep;
   };
   draw();
@@ -169,7 +191,7 @@ export function rulesDialog(): void {
     h('p.note', null, `De ${HOUSE_RULES.minPlayers} à ${HOUSE_RULES.maxPlayers} joueurs, chacun pour soi, sans argent.`))]);
 }
 
-export function settingsDialog(s: Settings, on: (s: Settings) => void, extra: { resetHelp(): void }): void {
+export function settingsDialog(s: Settings, on: (s: Settings) => void, extra: { resetHelp(): void; server: { value: string; site: boolean; set(v: string): string } }): void {
   const cur = { ...s };
   const set = (p: Partial<Settings>) => {
     Object.assign(cur, p);
@@ -193,11 +215,20 @@ export function settingsDialog(s: Settings, on: (s: Settings) => void, extra: { 
     h('label.line', null, h('span', null, 'Qualité d’image', h('small', null, 'Automatique s’adapte à ton appareil')), quality),
     toggle('Ombres', 'Sous les cartes, les mains et les fauteuils', 'shadows'),
     toggle('Halo des lampes', 'En qualité moyenne ou haute', 'bloom'),
+    h('h3', null, 'Parties entre amis'),
+    serverField(extra.server),
     h('button.ghost', { onclick: (e: Event) => { extra.resetHelp(); (e.target as HTMLElement).textContent = 'Conseils réinitialisés'; } }, 'Revoir les conseils'),
   ]);
 }
 
-export function pauseDialog(on: { muted: boolean; fast: boolean; sound(): void; speed(): void; rules(): void; settings(): void; notebook: (() => void) | null; quit(): void }): void {
+function serverField(o: { value: string; site: boolean; set(v: string): string }): HTMLElement {
+  const said = h('small', { role: 'status' }, o.site ? 'Laisse vide pour utiliser le serveur du site.' : 'Demande-la à la personne qui héberge vos parties.');
+  const input = h('input.field', { type: 'url', inputmode: 'url', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', placeholder: 'wss://parties.exemple.fr', value: o.value,
+    onchange: () => { said.textContent = o.set((input as HTMLInputElement).value); } });
+  return h('label.stack', null, h('span', null, 'Adresse du serveur'), input, said);
+}
+
+export function pauseDialog(on: { muted: boolean; fast: boolean; sound(): void; speed(): void; rules(): void; settings(): void; notebook: (() => void) | null; quit(): void; online?: boolean }): void {
   const go = (f: () => void) => () => {
     d.close();
     f();
@@ -210,7 +241,7 @@ export function pauseDialog(on: { muted: boolean; fast: boolean; sound(): void; 
     h('div.flips', null, flip('Muet', on.muted, on.sound), flip('Vitesse rapide', on.fast, on.speed)),
     h('button.primary', { onclick: () => d.close() }, 'Continuer'), on.notebook && h('button.ghost', { onclick: go(on.notebook) }, 'Carnet de jeu'),
     h('button.ghost', { onclick: go(on.rules) }, 'Règles'), h('button.ghost', { onclick: go(on.settings) }, 'Réglages'),
-    h('button.ghost', { onclick: go(on.quit) }, on.notebook ? 'Quitter la table' : 'Retour au menu'), on.notebook && h('p.note', null, 'La partie est enregistrée après chaque action : tu la retrouveras au menu.'))]);
+    h('button.ghost', { onclick: go(on.quit) }, on.notebook ? 'Quitter la table' : 'Retour au menu'), (on.online || on.notebook) && h('p.note', null, on.online ? 'La table continue sans toi : un bot reprendra ta place.' : 'La partie est enregistrée après chaque action : tu la retrouveras au menu.'))]);
 }
 
 /** Historique public : enchères, annonces, plis et donnes passées. */
@@ -260,7 +291,16 @@ export function scoreScreen(v: SeatView, next: () => void): HTMLElement {
     h('footer', null, h('button.primary', { onclick: next, autofocus: true }, last ? 'Voir le classement' : `Donne suivante · ${plural(v.sequence[r.dealIndex + 1]!, 'carte')}`)));
 }
 
-export function finalScreen(v: SeatView, on: { rematch(): void; home(): void; notebook(): void }): HTMLElement {
+export interface FinalActions {
+  /** Absent quand la revanche dépend de l'hôte : `note` l'explique alors. */
+  rematch: (() => void) | null;
+  /** Retour à la salle d'attente, entre amis. */
+  lobby?: () => void;
+  home(): void;
+  notebook(): void;
+  note?: string;
+}
+export function finalScreen(v: SeatView, on: FinalActions): HTMLElement {
   const win = winnersOf(v.scores);
   const order = v.players.map((_, i) => i).sort((a, b) => v.scores[b]! - v.scores[a]!);
   const kept = (i: number) => v.history.filter((d) => d.bids[i] === d.won[i]).length;
@@ -271,5 +311,7 @@ export function finalScreen(v: SeatView, on: { rematch(): void; home(): void; no
     h('div.scroll', null, h('ol.podium', null, order.map((i, k) => h('li', { class: `${win.includes(i) ? 'win' : ''} ${i === 0 ? 'me' : ''}`, style: `--i:${k}` },
       h('span.rank', null, 1 + v.scores.filter((s) => s > v.scores[i]!).length), h('span.name', null, v.players[i]!.name),
       h('span.note', null, `${plural(kept(i), 'annonce tenue', 'annonces tenues')} sur ${v.sequence.length}`), h('span.sum', null, minus(v.scores[i]!)))))),
-    h('footer', null, h('button.primary', { onclick: on.rematch, autofocus: true }, 'Revanche'), h('button.ghost', { onclick: on.home }, 'Retour au salon'), h('button.ghost', { onclick: on.notebook }, 'Carnet')));
+    on.note && h('p.calc', { role: 'status' }, on.note),
+    h('footer', null, on.rematch && h('button.primary', { onclick: on.rematch, autofocus: true }, 'Revanche'), on.lobby && h('button.ghost', { onclick: on.lobby }, 'Changer la table'),
+      h('button.ghost', { onclick: on.home }, on.note !== undefined || on.lobby ? 'Quitter' : 'Retour au salon'), h('button.ghost', { onclick: on.notebook }, 'Carnet')));
 }
