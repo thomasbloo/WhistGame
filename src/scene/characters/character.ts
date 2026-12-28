@@ -1,6 +1,6 @@
 import { Bone, Group, MathUtils, Matrix4, Quaternion, Vector3 } from 'three';
 import { buildModel, type BuiltModel } from './model';
-import type { Signature } from './cast';
+import { EMOTE_HANDS, EMOTE_TIME, type Emote } from './emotes';
 import { ARM_DIR, FINGERS, FINGER_SHAPE, HAND_DORSAL, type Side, type V3 } from './skeleton';
 
 const { clamp, lerp, damp, smoothstep } = MathUtils;
@@ -21,6 +21,7 @@ export const HAND_POSES = {
   open: [-0.1, -0.05, -0.05, 0.02, -0.05, 0.02, -0.05, 0.02, -0.05, 0.04, 0.22],
   point: [0.9, 0.7, 0.05, 0.08, 1.35, 1.4, 1.4, 1.4, 1.4, 1.4, 0],
   deck: [0.5, 0.1, 0.5, 0.75, 0.55, 0.8, 0.6, 0.8, 0.65, 0.8, 0.03],
+  two: [0.95, 0.75, 0.05, 0.08, 0.05, 0.08, 1.4, 1.5, 1.4, 1.5, 0.12],
   gun: [-0.3, -0.1, 0.02, 0.05, 1.35, 1.45, 1.4, 1.5, 1.4, 1.5, 0],
   wrap: [1.0, 0.45, 0.85, 0.75, 0.9, 0.8, 0.95, 0.85, 1.0, 0.9, 0.02],
   thumbUp: [-0.35, -0.15, 1.35, 1.5, 1.4, 1.5, 1.4, 1.5, 1.4, 1.5, 0],
@@ -56,16 +57,7 @@ export interface Expression {
 const NEUTRAL: Expression = { smile: 0, brow: 0, jaw: 0, squint: 0, wink: 0, arch: 0, skew: 0 };
 const FACE_KEYS = Object.keys(NEUTRAL) as (keyof Expression)[];
 
-export type Emote = 'saluer' | 'applaudir' | 'hausser' | 'reflechir' | 'victoire' | 'depite' | 'pouce' | 'rire' | 'tapoter' | 'jeton' | Signature;
-const EMOTE_TIME: Record<Emote, number> = {
-  saluer: 2.0, applaudir: 2.3, hausser: 1.7, reflechir: 3.0, victoire: 2.3, depite: 2.4, pouce: 1.8, rire: 2.4, tapoter: 2.4, jeton: 1.35,
-  biceps: 3.0, sourcil: 3.4, moustache: 3.0, clin: 2.2, lunettes: 2.6,
-};
-/** Mains occupées par un geste, pour ne pas lâcher ses cartes. */
-export const EMOTE_HANDS: Record<Emote, Side[]> = {
-  saluer: ['R'], applaudir: ['L', 'R'], hausser: ['L', 'R'], reflechir: ['R'], victoire: ['R'], depite: ['R'], pouce: ['R'], rire: ['R'], tapoter: ['R'], jeton: ['R'],
-  biceps: ['L', 'R'], sourcil: ['L', 'R'], moustache: ['R'], clin: ['R'], lunettes: ['R'],
-};
+export { EMOTE_HANDS, type Emote } from './emotes';
 /** Réactions de chacun au gain ou à la perte d'un pli, d'une donne. */
 const REACTIONS: Record<string, { win: Emote[]; lose: Emote[] }> = {
   bruno: { win: ['biceps', 'victoire'], lose: ['tapoter', 'depite'] },
@@ -304,7 +296,7 @@ export class Character {
 
     // Geste en cours : écrase temporairement les consignes de mains.
     const goals = { L: this.handGoals.L, R: this.handGoals.R };
-    let headNod = 0, headTilt = 0, shrug = 0, emoteLean = 0;
+    let headNod = 0, headTilt = 0, shrug = 0, emoteLean = 0, groove = 0;
     const target: Expression = { ...this.expression };
     if (this.emote) {
       const e = this.emote;
@@ -398,6 +390,33 @@ export class Character {
             emoteLean = 0.08 * env;
             break;
           }
+          case 'oeil': {
+            // Deux doigts vers ses propres yeux, puis vers l'adversaire.
+            const p = smoothstep(e.t, 0.95, 1.25);
+            put('R', goal(
+              [lerp(-0.10 - 0.02 * M.hand, -w * 0.7, p), lerp(chin + 0.03, h + 0.02 * k, p), lerp(hz + 0.20 + 0.04 * M.hand, front + 0.20 * k, p)],
+              [lerp(0.35, 0.15, p), lerp(0.62, 0.10, p), lerp(-0.70, 1, p)], [lerp(-0.35, -0.1, p), lerp(0.55, 1, p), lerp(0.75, -0.1, p)], 'two', 0.6));
+            target.squint = 0.95; target.brow = -0.6; target.arch = 0.9; target.smile = 0.1; headNod = 0.05 * env; emoteLean = 0.07 * env * p;
+            break;
+          }
+          case 'chut':
+            put('R', goal([-0.035 - 0.02 * M.hand, chin - 0.075 * M.hand + 0.01, hz + 0.150 + 0.025 * M.hand], [0.12, 1, -0.02], [-0.85, 0.05, 0.5], 'point', 0.45));
+            target.smile = 0.15; target.brow = 0.55; target.squint = 0.25; target.skew = 0.5; headTilt = 0.09 * env; headNod = 0.04 * env;
+            break;
+          case 'bailler': {
+            const p = smoothstep(e.t, 0.3, 1.0) * (1 - smoothstep(e.t, 1.9, 2.5));
+            put('R', goal([-0.04 - 0.03 * M.hand, chin - 0.02 * M.hand + 0.01, hz + 0.175 + 0.03 * M.hand], [0.70, 0.70, -0.10], [-0.05, 0.10, 1], 'flat', 0.75));
+            target.jaw = p; target.squint = p; target.brow = 0.5 * p; target.smile = -0.2; headNod = -0.16 * p; headTilt = -0.07 * env; shrug = 0.35 * p;
+            break;
+          }
+          case 'danser': {
+            // Épaules et poings en cadence, sur le tempo du salon.
+            const p = Math.sin(e.t * 7.4), q = Math.sin(e.t * 7.4 + Math.PI);
+            put('L', goal([w + 0.05 * k, h - (0.16 - 0.07 * p) * k, front + 0.03 * p], [-0.15, 0.55, 0.85], [0.8, 0.45, -0.2], 'fist', 0.75));
+            put('R', goal([-w - 0.05 * k, h - (0.16 - 0.07 * q) * k, front + 0.03 * q], [0.15, 0.55, 0.85], [-0.8, 0.45, -0.2], 'fist', 0.75));
+            target.smile = 1; target.brow = 0.35; target.squint = 0.3; headTilt = 0.15 * p * env; headNod = 0.06 * Math.sin(e.t * 14.8) * env; groove = p * env;
+            break;
+          }
           case 'biceps': {
             const p = 0.5 + 0.5 * Math.sin(e.t * 7), pump = 1 - 0.10 * p;
             const g = (d: number) => goal([d * (w + 0.20 * k * pump), h + 0.27 * k * pump, 0.06 * k], [-d * 0.55, 0.75, 0.1], [d * 0.8, 0.5, -0.2], 'fist', 1.25);
@@ -431,13 +450,13 @@ export class Character {
     const breath = Math.sin(t * 1.55) * 0.5 + 0.5;
     const bob = Math.abs(Math.sin(ph)) * 0.028 * wa;
     b.hips!.position.set(Math.sin(ph) * 0.012 * wa, lerp(this.model.rest.hips![1] - 0.010 - 0.016 * wa + bob, SEATED_HIP, sit), lerp(0, -0.02, sit) - 0.17 * sit * (1 - sit) * 1.4);
-    b.hips!.rotation.set(-0.04 * sit, Math.sin(ph) * 0.10 * wa, Math.sin(ph) * 0.03 * wa);
+    b.hips!.rotation.set(-0.04 * sit, Math.sin(ph) * 0.10 * wa, Math.sin(ph) * 0.03 * wa - 0.05 * groove * (1 - sit));
     this.leanNow = damp(this.leanNow, this.lean + emoteLean, 6, dt);
     this.turnNow = damp(this.turnNow, this.turn, 5, dt);
     const rise = sit * (1 - sit) * 4;
     const sway = Math.sin(t * 0.43) * 0.012;
     const lean = this.leanNow + rise * 0.42 + 0.03 * wa;
-    b.spine!.rotation.set(0.02 + lean * 0.5 + 0.02 * sit, -Math.sin(ph) * 0.09 * wa + this.turnNow * 0.3, sway - Math.sin(ph) * 0.02 * wa);
+    b.spine!.rotation.set(0.02 + lean * 0.5 + 0.02 * sit, -Math.sin(ph) * 0.09 * wa + this.turnNow * 0.3, sway - Math.sin(ph) * 0.02 * wa + 0.07 * groove);
     b.chest!.rotation.set(lean * 0.45 - 0.012 * breath, -Math.sin(ph) * 0.07 * wa + this.turnNow * 0.35, sway * 0.6);
     const cs = 1 + 0.008 * breath;
     b.chest!.scale.set(1, 1, cs);
@@ -529,7 +548,7 @@ export class Character {
     // Épaules
     for (const s of ['L', 'R'] as Side[]) {
       const m = s === 'L' ? 1 : -1;
-      b[`clav${s}`]!.rotation.set(0, 0, m * (0.02 * breath + 0.30 * shrug));
+      b[`clav${s}`]!.rotation.set(0, 0, m * (0.02 * breath + 0.30 * shrug) + 0.09 * groove);
     }
 
     // Bras : repos, balancement ou consigne

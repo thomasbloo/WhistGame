@@ -21,11 +21,13 @@
   "dependencies": {
     "@fontsource/jost": "^6.0.0",
     "@fontsource/limelight": "^6.0.0",
-    "three": "^0.188.0"
+    "three": "^0.188.0",
+    "ws": "^8.23.4"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
     "@types/three": "^0.188.0",
+    "@types/ws": "^8.18.2",
     "meshoptimizer": "^1.3.0",
     "sharp": "^0.35.6",
     "three-mesh-bvh": "^0.10.1",
