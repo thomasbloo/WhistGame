@@ -58,6 +58,30 @@ export class CameraRig {
     return this.aspect < 0.85;
   }
 
+  private readonly fixed = new PerspectiveCamera();
+  /**
+   * Regard de repos pendant les annonces, sans aucun mouvement de tête. Ce qui est posé sur
+   * la table se règle sur lui : rien ne bouge quand le joueur regarde ailleurs.
+   */
+  reference(): PerspectiveCamera {
+    const c = this.fixed, b = this.seated('neutral'), r = this.eyeR - b.fwd;
+    c.fov = b.fov;
+    c.aspect = this.aspect;
+    c.position.set(Math.sin(this.seatAngle) * r, this.eyeY + b.up, Math.cos(this.seatAngle) * r);
+    c.rotation.set(b.pitch, this.seatAngle, 0, 'YXZ');
+    c.updateProjectionMatrix();
+    c.updateMatrixWorld(true);
+    return c;
+  }
+  /** Cadre de chaque posture assise. */
+  private seated(stance: SeatStance): { pitch: number; fwd: number; up: number; fov: number } {
+    const port = this.portrait;
+    return stance === 'hand' ? { pitch: -0.62, fwd: -0.01, up: 0.01, fov: port ? 62 : 44 }
+      : stance === 'table' ? { pitch: port ? -0.34 : -0.33, fwd: -0.14, up: 0.05, fov: port ? 72 : 57 }
+        : this.blind ? { pitch: port ? -0.20 : -0.17, fwd: -0.14, up: 0.02, fov: port ? 74 : 62 }
+          : { pitch: port ? -0.40 : -0.345, fwd: -0.14, up: 0.04, fov: port ? 80 : 57 };
+  }
+
   look(dx: number, dy: number): void {
     if (this.mode === 'walk') {
       this.walkYaw -= dx;
@@ -97,10 +121,7 @@ export class CameraRig {
     // Posture assise, amortie séparément pour rester douce pendant le regard libre.
     const s = this.stanceNow;
     const port = this.portrait;
-    const base = this.stance === 'hand' ? { pitch: -0.62, fwd: -0.01, up: 0.01, fov: port ? 62 : 44 }
-      : this.stance === 'table' ? { pitch: port ? -0.34 : -0.33, fwd: -0.14, up: 0.05, fov: port ? 72 : 57 }
-        : this.blind ? { pitch: port ? -0.20 : -0.17, fwd: -0.14, up: 0.02, fov: port ? 74 : 62 }
-          : { pitch: port ? -0.40 : -0.345, fwd: -0.14, up: 0.04, fov: port ? 80 : 57 };
+    const base = this.seated(this.stance);
     if (this.bidding && !port && !this.blind && this.stance === 'neutral') {
       // Écran couché : le regard descend un peu pour garder la main visible sous les jetons.
       const down = Math.atan2(this.eyeY + s.up - this.chips.y, this.eyeR - s.fwd - this.chips.r);

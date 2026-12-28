@@ -45,6 +45,8 @@ export class Stage {
 
   /** Relève l'éventail quand un panneau de choix occupe le bas de l'écran. */
   handLift = 0;
+  /** La carte du joueur est sur le tapis : sa main baisse pour la laisser voir. */
+  ownCard = false;
   private headShown = true;
 
   private model: Character | null = null;
@@ -561,7 +563,7 @@ export class Stage {
       this.rig.chips.r = Math.hypot(c.x, c.z);
       this.rig.chips.y = c.y;
     }
-    this.rack.update(dt, this.local?.angle ?? 0, this.rig.camera, this.canvas.clientHeight || innerHeight);
+    this.rack.update(dt, this.local?.angle ?? 0, this.rig.reference(), this.canvas.clientHeight || innerHeight);
     const mat = this.turnGlow.material as MeshBasicMaterial;
     const a = this.turnSeat === null ? null : this.actors[this.turnSeat];
     mat.opacity = damp(mat.opacity, a ? 0.22 + 0.07 * Math.sin(this.time * 3) : 0, 6, dt);
@@ -572,17 +574,19 @@ export class Stage {
     }
   }
 
-  /** Droite qui va de l'œil au premier rang de jetons, en distance au centre de la table. */
-  private sightLine(): { eyeR: number; eyeY: number; r: number; y: number } {
-    const e = this.rig.eye(), c = this.rack.nearEdge();
-    return { eyeR: Math.hypot(e.x, e.z), eyeY: e.y, r: Math.hypot(c.x, c.z), y: c.y };
+  /** Droite qui va de l'œil à ce que la main doit laisser voir : les jetons, puis la carte jouée. */
+  private sightLine(): LocalHandView['under'] {
+    const e = this.rig.eye();
+    if (!this.rig.bidding || !this.rack.visible) return this.ownCard && this.rig.stance === 'neutral' ? { eyeR: Math.hypot(e.x, e.z), eyeY: e.y, r: 0.335, y: TABLE.height, raise: 0 } : null;
+    const c = this.rack.nearEdge();
+    return { eyeR: Math.hypot(e.x, e.z), eyeY: e.y, r: Math.hypot(c.x, c.z), y: c.y, raise: this.rig.portrait ? 0 : 0.10 };
   }
   private localHandView(): LocalHandView {
     const cam = this.rig.camera;
     const fov = cam.fov;
     const dist = 0.42;
     return {
-      width: 2 * dist * Math.tan(MathUtils.degToRad(fov) / 2) * cam.aspect, stance: this.rig.stance, portrait: this.rig.portrait, yaw: this.rig.yaw, lift: this.handLift, under: this.rig.bidding && this.rack.visible ? this.sightLine() : null,
+      width: 2 * dist * Math.tan(MathUtils.degToRad(fov) / 2) * cam.aspect, stance: this.rig.stance, portrait: this.rig.portrait, yaw: this.rig.yaw, lift: this.handLift, under: this.sightLine(),
       inside: !this.headShown, cameraMatrix: cam.matrixWorld, fov,
     };
   }

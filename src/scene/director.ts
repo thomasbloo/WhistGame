@@ -16,7 +16,9 @@ const H = TABLE.height, TOP = H + 0.0012;
 const DECK_T = 0.0005;
 const { clamp } = MathUtils;
 /** Inclinaison des cartes du pli. */
-const TILT = 0.45;
+const TILT = 0.34;
+/** Retourne et talon : assez grands pour que la retourne ne paraisse pas minuscule près du pli. */
+const STOCK_SCALE = 1.4;
 const DOWN = new Vector3(0, -1, 0);
 const UP = new Vector3(0, 1, 0);
 
@@ -155,6 +157,7 @@ export class Director {
     }
     this.center = [];
     this.trick = [];
+    this.stage.ownCard = false;
     dealer.left = goal([0.10, deckY - 0.022 * hs, front - 0.085 * hs], [-0.25, 0.05, 1], [0.1, -1, 0.05], 'deck', 0.35);
     const deck: CardProp[] = [...used];
     if (used.length) {
@@ -237,7 +240,9 @@ export class Director {
     this.trump = suitOf(card);
     const flat = cardQuat(UP, this.actors[this.localSeat]!.tablePoint(-1, 0, 0).setY(0));
     const y = TOP + (this.center.length - 1) * DECK_T + 0.001;
-    await tweens.move(prop, { pos: new Vector3(0, y, 0), quat: flat, scale: 1.08 }, 0.6, { arc: 0.11 });
+    const pack = this.center.slice(0, -1), from = pack.map((p) => p.scale.x);
+    void tweens.run(0.6, (k) => alive() && pack.forEach((p, i) => p.scale.setScalar(from[i]! + (STOCK_SCALE - from[i]!) * ease.inOut(k))));
+    await tweens.move(prop, { pos: new Vector3(0, y, 0), quat: flat, scale: STOCK_SCALE }, 0.6, { arc: 0.11 });
     if (alive()) await this.wait(0.55);
   }
 
@@ -325,20 +330,20 @@ export class Director {
 
   /** Les cartes du pli sont grossies pour rester lisibles sur un téléphone. */
   private get trickScale(): number {
-    return this.actors.length <= 4 ? 2.15 : 1.8;
+    return this.actors.length <= 4 ? 1.7 : 1.55;
   }
 
   private slot(seat: number, order: number): { pos: Vector3; quat: Quaternion } {
     const n = this.actors.length;
     const a = this.actors[seat]!;
-    const r = n <= 4 ? (a.local ? 0.315 : 0.265) : a.local ? 0.325 : 0.315;
+    const r = n <= 4 ? (a.local ? 0.275 : 0.250) : a.local ? 0.262 : 0.290;
     const pos = a.tablePoint(r, 0, TOP + 0.0004 + order * 0.0007);
     // Les cartes de côté se rapprochent du joueur local et restent dans un écran étroit.
     const me = this.stage.local;
     if (me && !a.local) {
       const right = me.tablePoint(0, 1, 0).setY(0), near = me.tablePoint(1, 0, 0).setY(0);
       const x = pos.dot(right);
-      pos.addScaledVector(right, clamp(x, -0.245, 0.245) - x).addScaledVector(near, n <= 4 ? 0.07 * Math.min(1, Math.abs(x) / 0.2) : pos.dot(near) > 0.05 ? 0.09 : 0);
+      pos.addScaledVector(right, clamp(x, -0.225, 0.225) - x).addScaledVector(near, n <= 4 ? 0.04 * Math.min(1, Math.abs(x) / 0.2) : pos.dot(near) > 0.05 ? 0.09 : 0);
     }
     // Orientée vers son propriétaire, mais adoucie pour rester lisible par le joueur local.
     let d = a.angle - (this.stage.local?.angle ?? 0);
@@ -427,6 +432,7 @@ export class Director {
 
   /** Un liseré doré suit la carte qui gagnerait le pli en l'état. */
   private showLeader(): void {
+    this.stage.ownCard = this.trick.some((t) => t.seat === this.localSeat);
     const best = this.trick.length > 1 ? trickWinner(this.trick.map((t) => ({ seat: t.seat, card: t.prop.face! })), this.trump).seat : null;
     for (const t of this.trick) t.prop.glow = t.seat === best ? 0.7 : 0;
   }
@@ -454,6 +460,7 @@ export class Director {
     });
     if (!alive()) return;
     this.trick = [];
+    this.stage.ownCard = false;
     // Le gagnant ramasse et empile le pli devant lui.
     a.lean = a.local ? 0 : 0.26;
     a.right = goal([-0.06, a.char.palmOn(H) + 0.012, a.radius - 0.60], [0.25, -0.05, 1], [0.05, 1, 0.1], 'rest', 0.5);
@@ -512,7 +519,7 @@ export class Director {
         const last = i === view.stockCount;
         p.position.set(0, TOP + i * DECK_T, 0);
         p.quaternion.copy(cardQuat(last ? UP : DOWN, face));
-        p.scale.setScalar(last ? 1.08 : 1);
+        p.scale.setScalar(STOCK_SCALE);
         if (last) p.face = view.turnUp;
         this.center.push(p);
       }

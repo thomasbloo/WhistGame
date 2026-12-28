@@ -140,6 +140,8 @@ export class Character {
   handGoals: { L: HandGoal | null; R: HandGoal | null } = { L: null, R: null };
   /** Réactivité des mains (plus grand = plus vif). */
   handSpeed = 9;
+  /** Taille des mains, 1 = celle du personnage. */
+  handScale = 1;
   talking = 0;
 
   private readonly model: BuiltModel;
@@ -592,6 +594,9 @@ export class Character {
     const pole = v3.set(m * lerp(0.35, 1.0, st.elbow), lerp(-1, -0.45, st.elbow), -0.35).applyQuaternion(q2).normalize();
     const handWorld = q3.copy(q2).multiply(st.quat);
     this.solveLimb(this.arms[side], target, pole, handWorld);
+    const hand = this.arms[side].end;
+    hand.scale.setScalar(damp(hand.scale.x, this.handScale, 8, dt));
+    hand.updateMatrixWorld(true);
     this.poseFingers(side, st.fingers);
   }
 

@@ -117,9 +117,13 @@ async function play(page, stop, touch = false) {
         seen.sizes.add(v.size);
         const hidden = await page.evaluate(async () => {
           const g = window.__whist, s = g.stage, was = s.rig.pitch, out = [];
+          const place = () => s.rack.slots.map((c) => c.halo.parent.position.clone());
+          await new Promise((r) => setTimeout(r, 600));
+          const before = place();
           for (const pitch of [0, -0.3, -1]) {
             s.rig.pitch = pitch;
             await new Promise((r) => setTimeout(r, 900));
+            if (place().some((p, i) => p.distanceTo(before[i]) > 0.001)) out.push(`${pitch} : jetons déplacés sur la table`);
             const low = Math.max(...[...document.querySelectorAll('.chip')].map((b) => b.getBoundingClientRect()).map((r) => r.y + r.height / 2));
             const top = Math.min(...s.local.hand.map((c) => s.toScreen(c.position.clone().set(0, 0.059, 0).applyMatrix4(c.matrixWorld)).y));
             if (top < low + 8) out.push(`${pitch} : ${Math.round(low)} / ${Math.round(top)}`);
@@ -127,7 +131,7 @@ async function play(page, stop, touch = false) {
           s.rig.pitch = was;
           return out;
         });
-        if (hidden.length) problems.push(`jetons cachés par la main (${v.size} cartes, regard ${hidden.join(', ')})`);
+        if (hidden.length) problems.push(`jetons cachés ou mobiles (${v.size} cartes, regard ${hidden.join(', ')})`);
       }
       const want = v.legal.forbidden === 0 ? 1 : 0;
       await page.getByRole('button', { name: `Annoncer ${want}`, exact: true }).click();
@@ -285,11 +289,22 @@ async function landscape() {
 
 async function portrait() {
   console.log('Téléphone debout : main de 17 cartes');
-  const q = await open({ ...phone, viewport: { width: 390, height: 844 } }, '?essai=main17&donneur=2&graine=4');
+  const q = await open({ ...phone, viewport: { width: 390, height: 844 } }, '?essai=main17&donneur=2&graine=4&avatar=bruno');
   const seen = await play(q, async (d) => d.view?.phase === 'playing' && d.settled && d.view.active === 0 && d.view.tricks.length === 1, true);
   await q.waitForTimeout(600);
   await shot(q, '10-debout-main');
   check(seen.clicks > 0, 'main de 17 cartes jouable au doigt');
+  // Une émote ne laisse pas de trace : les mains reviennent tenir le bas de l'éventail.
+  const grip = () => q.evaluate(() => {
+    const a = window.__whist.stage.local, n = a.fanHalf * 0.62;
+    a.fan.updateMatrixWorld(true);
+    return ['L', 'R'].map((k) => { const p = a.fan.position.clone(); a.char.arms[k].end.getWorldPosition(p); a.fan.worldToLocal(p); return { x: Math.abs(p.x) - n, y: p.y }; });
+  });
+  const held = await grip();
+  await q.evaluate(() => window.__whist.emote('applaudir'));
+  await q.waitForTimeout(4500);
+  const after = await grip();
+  check(held.every((p, i) => p.y > -0.24 && Math.hypot(p.x - after[i].x, p.y - after[i].y) < 0.012), `mains sur les cartes, avant et après une émote ${JSON.stringify([held, after])}`);
   const at = await q.evaluate(() => { const s = window.__whist.stage; return s.toScreen(s.local.tablePoint(0, 0, 0.77)); });
   const rev = (await dbg(q)).view.revision;
   await q.touchscreen.tap(at.x, at.y);
