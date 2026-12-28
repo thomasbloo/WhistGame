@@ -294,6 +294,10 @@ function characterMaterial(member: CastMember, outfit: number, face: FaceAnchors
           vec2 c = clothUv(vRest);
           float w = abs(fract(c.y * 52.0 + 0.25) - 0.5);
           base = mix(base, uPrint, 1.0 - smoothstep(0.17, 0.21, w));
+        } else if (pat == 17) {
+          // Marinière : rayures fines et régulières ; le haut des épaules reste uni.
+          float w = abs(fract(vRest.y * 26.0) - 0.5);
+          base = mix(base, uPrint, 1.0 - smoothstep(0.13, 0.17, w));
         } else if (pat == 14) {
           float st = fract((vRest.y * 0.75 + vRest.z * 0.95) * 46.0);
           base = mix(uSkin * 0.9, base * 0.8, 0.45 + 0.5 * (smoothstep(0.30, 0.38, st) - smoothstep(0.92, 1.0, st)));

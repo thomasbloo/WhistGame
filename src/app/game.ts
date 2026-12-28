@@ -101,6 +101,7 @@ export class Game {
     const at = PLACE_IDS.find((p) => p === dev.get('lieu'));
     if (at) this.setup = { ...this.setup, place: at };
     await this.stage.load(this.setup.place, onProgress);
+    this.audio.setPlace(this.setup.place);
     this.applySettings(this.settings);
     if (dev.has('essai')) {
       this.stage.start();
@@ -174,6 +175,7 @@ export class Game {
     this.stage.world.setFelt(store.feltColor(felt));
     try {
       await this.stage.setPlace(place);
+      this.audio.setPlace(this.stage.world.place.id);
     } catch (e) {
       // Connexion perdue pendant le chargement : on reste là où l'on est.
       console.warn('Lieu indisponible.', e);

@@ -227,11 +227,11 @@ await paint('tile', 512, (u, v) => {
 await paint('sky', 2048, (u, v) => {
   const el = 1 - v / 0.965; // élévation, 0 à l'horizon
   const w = 0.5 + 0.5 * Math.cos((u - 0.75) * Math.PI * 2), h = clamp(el, 0, 1);
-  const top = hex(0x1a2a5c), mid = lerp3(hex(0x3f4d86), hex(0x7a5c8e), w), low = lerp3(hex(0x7b6a92), hex(0xf0935a), w), edge = lerp3(hex(0x94788e), hex(0xffc27a), w);
-  let c = h > 0.45 ? lerp3(mid, top, smoothstep(0.45, 0.95, h)) : h > 0.16 ? lerp3(low, mid, smoothstep(0.16, 0.45, h)) : lerp3(edge, low, smoothstep(0, 0.16, h));
+  const top = hex(0x2c3f7c), mid = lerp3(hex(0x5a68a4), hex(0xa0719c), w), low = lerp3(hex(0xa07ea6), hex(0xf59a66), w), edge = lerp3(hex(0xb98a9c), hex(0xffc886), w);
+  let c = h > 0.58 ? lerp3(mid, top, smoothstep(0.58, 1, h)) : h > 0.30 ? lerp3(low, mid, smoothstep(0.30, 0.58, h)) : lerp3(edge, low, smoothstep(0.05, 0.30, h));
   // Nuages étirés, encore éclairés par-dessous vers l'ouest
-  const cl = smoothstep(0.52, 0.72, fbm(u, v * 1.0, 6, 22, 131, 5)) * smoothstep(0.02, 0.12, h) * (1 - smoothstep(0.35, 0.7, h));
-  c = lerp3(c, lerp3(hex(0x5a5078), hex(0xffa070), w * (1 - h)), cl * 0.62);
+  const cl = smoothstep(0.52, 0.72, fbm(u, v * 1.0, 6, 22, 131, 5)) * smoothstep(0.02, 0.12, h) * (1 - smoothstep(0.55, 0.9, h));
+  c = lerp3(c, lerp3(hex(0x5a5078), hex(0xffa070), w * (1 - h)), cl * 0.72);
   // Premières étoiles
   const gx = u * 420, gy = v * 130, s = hash(Math.floor(gx), Math.floor(gy), 141);
   if (s > 0.991 && h > 0.34) {

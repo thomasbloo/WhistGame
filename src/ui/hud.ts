@@ -31,6 +31,10 @@ export const EMOTES: { kind: Emote; label: string; glyph: string }[] = [
   { kind: 'hausser', label: 'Hausser les épaules', glyph: '🤷' },
   { kind: 'pouce', label: 'Bien joué', glyph: '👍' },
   { kind: 'rire', label: 'Rire', glyph: '😂' },
+  { kind: 'oeil', label: 'Je t’ai à l’œil', glyph: '👀' },
+  { kind: 'chut', label: 'Chut', glyph: '🤫' },
+  { kind: 'bailler', label: 'Bâiller', glyph: '🥱' },
+  { kind: 'danser', label: 'Danser', glyph: '🕺' },
 ];
 const SIGNATURE_GLYPH: Partial<Record<Emote, string>> = { biceps: '💪', sourcil: '🤨', moustache: '🥸', clin: '😉', lunettes: '😎' };
 /** Gestes d'un personnage : ceux de tout le monde, puis le sien. */

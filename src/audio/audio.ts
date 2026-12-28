@@ -1,4 +1,5 @@
 import type { SoundCue } from '../scene/director';
+import type { PlaceId } from '../net/protocol';
 import { Music, type Track } from './music';
 
 export type Cue = SoundCue | 'chair' | 'step' | 'clap' | 'ui' | 'yourTurn' | 'error' | 'laugh';
@@ -28,6 +29,8 @@ export class GameAudio {
   private track: Track | null = null;
   private vol: Volumes = { effects: 0.8, voices: 0.7, ambience: 0.5, music: 0.4, muted: false };
   private nextTalk = 0;
+  private place: PlaceId = 'casino';
+  private air: BiquadFilterNode | null = null;
 
   /** À appeler lors d'un geste de l'utilisateur : les navigateurs l'exigent. */
   unlock(): void {
@@ -73,6 +76,12 @@ export class GameAudio {
   setTrack(t: Track): void {
     this.track = t;
     this.music?.select(t);
+  }
+
+  /** Rumeur du lieu : salon feutré, ou soir d'été dehors. */
+  setPlace(p: PlaceId): void {
+    this.place = p;
+    this.air?.frequency.setTargetAtTime(p === 'place' ? 620 : 320, this.ctx!.currentTime, 0.4);
   }
 
   configure(v: Volumes): void {
@@ -239,7 +248,8 @@ export class GameAudio {
     s.playbackRate.value = 0.5;
     const f = c.createBiquadFilter();
     f.type = 'lowpass';
-    f.frequency.value = 320;
+    f.frequency.value = this.place === 'place' ? 620 : 320;
+    this.air = f;
     const g = c.createGain();
     g.gain.value = 0.045;
     s.connect(f).connect(g).connect(this.roomBus);
@@ -281,12 +291,26 @@ export class GameAudio {
   }
   /** Conversations lointaines, verres au bar, partie voisine. */
   private ambience(t: number): void {
+    if (this.place === 'place') return this.evening(t);
     const r = Math.random();
     if (r < 0.72) this.murmur(t, 90 + Math.random() * 130, 0.012 + Math.random() * 0.014, this.roomBus, 4 + Math.floor(Math.random() * 7));
     else if (r < 0.84) for (let i = 0; i < 1 + Math.random() * 2; i++) this.tone(t + i * 0.11, 2900 + Math.random() * 1300, 0.5, 0.020, { bus: this.roomBus });
     else if (r < 0.94) for (let i = 0; i < 3; i++) this.tone(t + i * 0.06, 2500 + Math.random() * 500, 0.05, 0.016, { type: 'triangle', bus: this.roomBus });
     else for (let i = 0; i < 9; i++) this.hiss(t + i * 0.02, 0.03, 3400, 1.4, 0.014, { bus: this.roomBus });
     this.nextTalk = t + 0.5 + Math.random() * 1.6;
+  }
+
+  /** Grillons, voix de terrasse, pas sur les pavés, une cloche au loin. */
+  private evening(t: number): void {
+    const r = Math.random();
+    if (r < 0.40) {
+      const f = 4100 + Math.random() * 500, n = 3 + Math.floor(Math.random() * 3);
+      for (let k = 0; k < n; k++) for (let i = 0; i < 3; i++) this.tone(t + k * 0.42 + i * 0.045, f, 0.035, 0.006, { bus: this.roomBus });
+    } else if (r < 0.74) this.murmur(t, 95 + Math.random() * 130, 0.010 + Math.random() * 0.010, this.roomBus, 4 + Math.floor(Math.random() * 6));
+    else if (r < 0.86) for (let i = 0; i < 6; i++) this.hiss(t + i * 0.52, 0.045, 1100, 1.3, 0.014 * (1 - Math.abs(i - 2.5) / 4), { bus: this.roomBus });
+    else if (r < 0.96) for (let i = 0; i < 1 + Math.random() * 2; i++) this.tone(t + i * 0.13, 2900 + Math.random() * 1300, 0.45, 0.014, { bus: this.roomBus });
+    else for (const [k, g] of [[1, 0.020], [2.76, 0.008], [5.4, 0.003]] as const) this.tone(t, 392 * k, 3.4 / Math.sqrt(k), g, { bus: this.roomBus });
+    this.nextTalk = t + 0.7 + Math.random() * 1.9;
   }
 
   private schedule(): void {

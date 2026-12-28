@@ -16,6 +16,11 @@ export const BISTRO: { x: number; z: number; a: number; busy: boolean }[] = [
   { x: -4.35, z: -3.95, a: 0.5, busy: true }, { x: 2.55, z: -4.35, a: -0.3, busy: false }, { x: -5.55, z: -1.6, a: 1.3, busy: false },
 ];
 
+/** Trajet des passants : du fond de la rue nord à la porte du bout de la rue latérale. */
+export const STROLL: [number, number][] = [[9, -14.2], [5.5, -13.9], [5.2, -6.6], [4.25, -3.6], [4.6, 0.3], [5.3, 3.2], [7.6, 4.35], [13.9, 4.38]];
+/** Tournée du serveur : de la porte du café au guéridon occupé. */
+export const SERVICE: [number, number][] = [[-1.17, -5.05], [-1.5, -4.35], [-3.25, -3.55]];
+
 export const SQUARE_COLLIDERS: Collider[] = [
   { kind: 'circle', x: 0, z: 0, r: 1.04 },
   ...BISTRO.map((b): Collider => ({ kind: 'circle', x: b.x, z: b.z, r: 0.78 })),
@@ -189,8 +194,14 @@ function house(g: Geo, w: number, s: HouseStyle): void {
     g.box('stucco', dx, 0.06, 0.22, 1.3, 0.12, 0.42, C.stone, 'zy', 0.5);
     for (let c = 1; c < s.cols; c++) opening(g, -w / 2 + 0.35 + cw * (c + 0.5), 1.12, Math.min(0.78, cw * 0.42), 1.3, s.shutter, { lit: rnd(40 + c) > 0.5 ? 2 : 0, open: rnd(50 + c) < 0.35 ? 0.62 : 1, flowers: true });
   }
-  // Toit : pente de tuiles, puis cheminées
+  // Pignons, pour qu'aucun jour n'apparaisse entre deux façades
   const d = 2.4, rise = 1.25;
+  for (const e of [-1, 1]) {
+    const x = (e * w) / 2;
+    g.quad('stucco', e > 0 ? [x, 0, 0] : [x, 0, -d], [0, 0, -e * d], [0, h, 0], s.wall, 0.4, 0.8);
+    g.facet('stucco', e > 0 ? [[x, h, 0.05], [x, h, -d], [x, h + rise, -d]] : [[x, h, -d], [x, h, 0.05], [x, h + rise, -d]], s.wall);
+  }
+  // Toit : pente de tuiles, puis cheminées
   g.quad('tile', [-w / 2 - 0.05, h, 0.30], [w + 0.1, 0, 0], [0, rise, -d], undefined, 0.8, 0.4);
   g.box('tile', 0, h - 0.01, 0.31, w + 0.1, 0.05, 0.05, [0.7, 0.7, 0.7], 'z');
   for (const [cx, k] of [[-w * 0.28, 1], [w * 0.33, 0.8]] as const) g.at(cx, h + 0.7, -1.3, () => {
@@ -397,7 +408,7 @@ export function buildSquare(): Geo {
   g.at(X, 0, (N + SIDE.z0) / 2 + 0.35, () => house(g, SIDE.z0 - N - 0.7, { wall: C.white, shutter: C.teal, base: C.stoneDark, h: 5.6, cols: 4, ground: 'none', seed: 19 }), -Math.PI / 2);
   g.at(X, 0, -3.6, () => opening(g, 0, 1.12, 0.8, 1.3, C.teal, { lit: 2, flowers: true }), -Math.PI / 2);
   g.at(X + 3.4, 0, SIDE.z0 + 0.1, () => house(g, 6.8, { wall: C.sand, shutter: C.green, base: C.stoneDark, h: 6.4, cols: 3, ground: 'door', seed: 31 }));
-  g.at(X + 6.8, 0, 4.4, () => house(g, 6, { wall: C.ochre, shutter: C.wine, base: C.stoneDark, h: 5.8, cols: 2, ground: 'door', seed: 37, top: 1 }), -Math.PI / 2);
+  g.at(X + 6.8, 0, 5.7, () => house(g, 6, { wall: C.ochre, shutter: C.wine, base: C.stoneDark, h: 5.8, cols: 2, ground: 'door', seed: 37, top: 1 }), -Math.PI / 2);
   g.at(X + 3.4, 0, SIDE.z1 + 0.5, () => house(g, 6.8, { wall: C.blue, shutter: C.white, base: C.stoneDark, h: 6.2, cols: 3, ground: 'door', seed: 41 }), Math.PI);
   // Sud : deux maisons de part et d'autre de la ruelle, dans le dos du joueur
   const sw = X - 1.3;

@@ -3,7 +3,7 @@ import type { Slot } from './skeleton';
 /** Textures procédurales du tissu, évaluées dans le shader des personnages. */
 export const PATTERN = {
   plain: 0, skin: 1, hair: 2, weave: 3, pinstripe: 4, knit: 5, velvet: 6, eye: 7, satin: 8, tweed: 9, beads: 10, palms: 11,
-  floral: 12, bands: 13, shaved: 14, leather: 15, denim: 16,
+  floral: 12, bands: 13, shaved: 14, leather: 15, denim: 16, stripes: 17,
 } as const;
 
 export interface Finish {
@@ -16,8 +16,8 @@ export interface Finish {
 }
 export type Palette = Partial<Record<Slot, Finish>>;
 
-/** Les quatre collections de tenues, communes à tous les personnages jouables. */
-export const COLLECTIONS = ['Soirée au casino', 'Ville moderne', 'Années 1920', 'Vacances tropicales'] as const;
+/** Les cinq collections de tenues, communes à tous les personnages jouables. */
+export const COLLECTIONS = ['Soirée au casino', 'Ville moderne', 'Années 1920', 'Vacances tropicales', 'Terrasse d’automne'] as const;
 
 export interface Outfit {
   name: string;
@@ -62,7 +62,7 @@ const satin = (color: number): Finish => ({ color, rough: 0.36, rim: 0.6, patter
 const velvet = (color: number): Finish => ({ color, rough: 0.92, rim: 1.0, pattern: 'velvet' });
 const leather = (color: number): Finish => ({ color, rough: 0.42, rim: 0.5, pattern: 'leather' });
 const knit = (color: number): Finish => ({ color, rough: 0.92, rim: 0.4, pattern: 'knit' });
-const print = (color: number, pattern: 'palms' | 'floral' | 'bands'): Finish => ({ color, rough: 0.74, rim: 0.3, pattern });
+const print = (color: number, pattern: 'palms' | 'floral' | 'bands' | 'stripes'): Finish => ({ color, rough: 0.74, rim: 0.3, pattern });
 const rubber = (color: number): Finish => ({ color, rough: 0.7 });
 const common: Palette = { gold, sole: rubber(0x1a1210), button: { color: 0x15110f, rough: 0.3 }, belt: leather(0x3a2013) };
 
@@ -77,6 +77,7 @@ export const CAST: CastMember[] = [
       { name: 'Salle de sport', swatch: ['#23262c', '#c8323c'], palette: { ...common, top: knit(0x23262c), trousers: knit(0x4a4e56), accent: cotton(0xc8323c), shoes: leather(0xb92a35), sole: rubber(0xefe7d8) } },
       { name: 'Parrain', swatch: ['#2c3040', '#a3202e'], print: 0x8d93a8, palette: { ...common, shirt: cotton(0x1d1a1e), top: wool(0x262a3a, 'pinstripe'), lapel: wool(0x20232f), tie: satin(0xa3202e), trousers: wool(0x262a3a, 'pinstripe'), accent: satin(0xefe3cb), shoes: shoe(0x15100e), hat: wool(0x262a35), hatBand: satin(0x0e0d10) } },
       { name: 'Lagon', swatch: ['#d8542f', '#ffe9c4'], print: 0xffe9c4, palette: { ...common, top: print(0xcf4a2a, 'floral'), trousers: cotton(0xd9c39a), shoes: leather(0x6a3a1c), accent: cotton(0xf2c23a), accent2: cotton(0xe85a8a) } },
+      { name: 'Marinière', swatch: ['#efe6d4', '#23345c'], print: 0x22335c, palette: { ...common, top: print(0xefe5d0, 'stripes'), trousers: cotton(0x2a3550), accent: satin(0xb3292f), hat: wool(0x1d2740), shoes: leather(0xe9dfcc), sole: rubber(0xf3ebdc) } },
     ],
   },
   {
@@ -89,6 +90,7 @@ export const CAST: CastMember[] = [
       { name: 'Rooftop', swatch: ['#1c1a20', '#d9a83a'], palette: { ...common, shirt: satin(0xd0982e), top: leather(0x1d1a20), topTrim: knit(0x151318), trousers: { color: 0x2c4468, rough: 0.9, rim: 0.3, pattern: 'denim' }, shoes: leather(0xefe7da), sole: rubber(0xf4eee2), accent2: { color: 0xc48a2a, rough: 0.2 } } },
       { name: 'Charleston', swatch: ['#0c6a50', '#e0a83e'], print: 0xe0b86a, palette: { ...common, top: { color: 0x0b5e48, rough: 0.5, rim: 0.9, pattern: 'beads' }, topTrim: { color: 0xc79a48, rough: 0.4, rim: 0.8 }, accent: { color: 0xeadfca, rough: 0.2, rim: 0.7 }, accent2: satin(0x0a3a2e), shoes: shoe(0xb98a36) } },
       { name: 'Riviera', swatch: ['#efb52c', '#f5efe2'], print: 0xd0641e, palette: { ...common, top: print(0xefb02a, 'floral'), trousers: cotton(0xf3ebdc), shoes: leather(0x8a5128), accent2: { color: 0xd84a34, rough: 0.2 } } },
+      { name: 'Imperméable', swatch: ['#c79a5e', '#a3202e'], palette: { ...common, shirt: knit(0x17161a), top: cotton(0xbf8f52), lapel: cotton(0xae7f45), belt: leather(0x5a3216), accent: satin(0xa3202e), trousers: wool(0x1d1c22), shoes: shoe(0x7a1a22), accent2: { color: 0x7a1a26, rough: 0.2 } } },
     ],
   },
   {
@@ -101,6 +103,7 @@ export const CAST: CastMember[] = [
       { name: 'Marché du samedi', swatch: ['#3f5a45', '#d9c7a0'], palette: { ...common, shirt: knit(0xd9c49a), top: { color: 0x35533f, rough: 0.6, rim: 0.4 }, trousers: { color: 0x4d5668, rough: 0.9, rim: 0.3, pattern: 'denim' }, shoes: leather(0xe9e1d2), sole: rubber(0xf0e9db), hat: wool(0x6a5a44, 'tweed') } },
       { name: 'Bretelles', swatch: ['#ece0c4', '#7e1c26'], print: 0x8a6a50, palette: { ...common, shirt: cotton(0xe0cfae), accent: satin(0x5c121c), belt: leather(0x2e190d), trousers: wool(0x35241d, 'pinstripe'), shoes: shoe(0x5a2f17), button: { color: 0xcdb894, rough: 0.4 }, sole: rubber(0x25160e) } },
       { name: 'Cap Ferret', swatch: ['#2f6f9e', '#f4e4bd'], print: 0xf4ead2, palette: { ...common, top: print(0x2b6a99, 'floral'), trousers: cotton(0xd3bd90), shoes: leather(0x7a4a26), hat: { color: 0xe6cf98, rough: 0.9, pattern: 'weave' }, hatBand: satin(0x7e1c26), button: { color: 0xf1e8d2, rough: 0.4 } } },
+      { name: 'Gros cardigan', swatch: ['#a4552a', '#2f4a44'], palette: { ...common, shirt: cotton(0xe6d8ba), top: knit(0x9a4c24), topTrim: knit(0x6e3216), accent: knit(0x2c4a44), hat: wool(0x2c4a44), trousers: wool(0x3a3532, 'tweed'), shoes: shoe(0x4a2816), button: { color: 0xcdb894, rough: 0.4 }, sole: rubber(0x25160e) } },
     ],
   },
   {
@@ -113,6 +116,7 @@ export const CAST: CastMember[] = [
       { name: 'Campus', swatch: ['#6a33a0', '#efe6d4'], print: 0xefe4cf, palette: { ...common, shirt: knit(0xe2cfac), top: wool(0x40215c), sleeve: leather(0xe0cba6), hair2: { color: 0x3a2a26, rough: 0.8, pattern: 'shaved' }, topTrim: print(0x40215c, 'bands'), trousers: wool(0x35313a), shoes: leather(0x4c2670), sole: rubber(0xf3ecde), accent2: { color: 0x6a33a0, rough: 0.2 } } },
       { name: 'Garçonne', swatch: ['#8a5a30', '#f1e9da'], palette: { ...common, shirt: white, top: wool(0x86552c, 'tweed'), tie: satin(0x2c5a48), trousers: wool(0x4b3a2c, 'tweed'), shoes: shoe(0x4f2915), sole: rubber(0x21140d), accent2: { color: 0x9c2a2a, rough: 0.2 } } },
       { name: 'Surf club', swatch: ['#18a08c', '#ffd24a'], print: 0xffd76a, palette: { ...common, shirt: knit(0xf2ead8), top: print(0x169684, 'floral'), trousers: { color: 0x5a82ac, rough: 0.9, rim: 0.3, pattern: 'denim' }, shoes: leather(0xb0703a), accent2: { color: 0xe8487a, rough: 0.4 } } },
+      { name: 'Flâneuse', swatch: ['#46688e', '#d8342f'], print: 0xb72a30, palette: { ...common, shirt: print(0xf1e7d4, 'stripes'), top: { color: 0x3f618a, rough: 0.9, rim: 0.3, pattern: 'denim' }, topTrim: { color: 0x6d8db0, rough: 0.9, rim: 0.3, pattern: 'denim' }, accent: satin(0xe0a92c), trousers: wool(0x221f26), shoes: leather(0xb72a30), sole: rubber(0xf3ebdc), accent2: { color: 0xb72a30, rough: 0.2 } } },
     ],
   },
   {
@@ -125,6 +129,7 @@ export const CAST: CastMember[] = [
       { name: 'Survêt’', swatch: ['#0f7f7c', '#f3ecde'], print: 0xf3ecde, palette: { ...common, shirt: knit(0xf0e8d8), top: satin(0x0e7672), topTrim: print(0x0b5a58, 'bands'), accent: cotton(0xf3ecde), trousers: satin(0x0e7672), shoes: leather(0xefe7d8), sole: rubber(0xd9a03a) } },
       { name: 'Deauville', swatch: ['#e8d8b2', '#6b4425'], palette: { ...common, shirt: cotton(0xdfe6e6), top: wool(0xe2d1a8), lapel: wool(0xd8c597), topTrim: wool(0x6a4426, 'tweed'), tie: satin(0x1f5a58), trousers: wool(0xe2d1a8), shoes: shoe(0x7a4622), sole: rubber(0x2a170d), hat: { color: 0xe9d8a8, rough: 0.85, pattern: 'weave' }, hatBand: satin(0x1f5a58) } },
       { name: 'Palmiers', swatch: ['#0e7f86', '#d9a441'], print: 0xdba338, palette: { ...common, shirt: knit(0xf4eee2), top: print(0x0d7480, 'palms'), trousers: cotton(0xd6be93), shoes: leather(0x6e3b1c), sole: rubber(0x2a170d), button: { color: 0xe8d9b4, rough: 0.4 } } },
+      { name: 'Manteau camel', swatch: ['#b98344', '#26302c'], palette: { ...common, shirt: knit(0x232a28), top: wool(0xb27a3c), lapel: wool(0x9c6830), accent: knit(0x7c2230), trousers: wool(0x2b2a2e), shoes: shoe(0x4a2412), sole: rubber(0x21140d), button: { color: 0x3a2413, rough: 0.35 } } },
     ],
   },
   {
@@ -147,12 +152,14 @@ export const EXTRAS: CastMember[] = [
   {
     id: 'gaston', name: 'Gaston', title: 'Le notaire', blurb: '', skin: 0xeab596, lips: 0xb8705c, hair: 0xb9b0a4, iris: 0x4d6f8a,
     mood: { energy: 0.4, warmth: 0.8 }, rest: { smile: 0.3, brow: 0.2, squint: 0, skew: 0, arch: 0 }, outfit: 0,
-    outfits: [{ name: 'Smoking', swatch: ['#1b1a1e', '#fff'], palette: { ...common, shirt: white, top: wool(0x1d1c20), lapel: satin(0x0e0d10), tie: satin(0x0e0d10), trousers: wool(0x1d1c20), accent: satin(0xefe3cb), shoes: shoe(0x0e0c0b) } }],
+    outfits: [{ name: 'Smoking', swatch: ['#1b1a1e', '#fff'], palette: { ...common, shirt: white, top: wool(0x1d1c20), lapel: satin(0x0e0d10), tie: satin(0x0e0d10), trousers: wool(0x1d1c20), accent: satin(0xefe3cb), shoes: shoe(0x0e0c0b) } },
+      { name: 'Promenade', swatch: ['#6a5a44', '#fff'], palette: { ...common, shirt: white, top: wool(0x5e5140, 'tweed'), lapel: wool(0x4e4234), tie: satin(0x7a2a24), trousers: wool(0x5e5140, 'tweed'), accent: knit(0xa2552c), hat: wool(0x4a3d2e), hatBand: satin(0x221a14), shoes: shoe(0x3a2012) } }],
   },
   {
     id: 'colette', name: 'Colette', title: 'La mécène', blurb: '', skin: 0xf0c3a4, lips: 0x9c1f2c, hair: 0x2b1712, iris: 0x5a7f4c,
     mood: { energy: 0.5, warmth: 0.7 }, rest: { smile: 0.4, brow: 0.2, squint: 0, skew: 0.2, arch: 0.2 }, outfit: 0,
-    outfits: [{ name: 'Robe rubis', swatch: ['#8a1426', '#e0a83e'], palette: { ...common, top: satin(0x8c1527), accent: gold, accent2: { color: 0x9c1f2c, rough: 0.2 }, shoes: shoe(0x7a1220) } }],
+    outfits: [{ name: 'Robe rubis', swatch: ['#8a1426', '#e0a83e'], palette: { ...common, top: satin(0x8c1527), accent: gold, accent2: { color: 0x9c1f2c, rough: 0.2 }, shoes: shoe(0x7a1220) } },
+      { name: 'Promenade', swatch: ['#5d6f7a', '#e0a83e'], palette: { ...common, shirt: knit(0xe9dcc4), top: cotton(0x54707c), lapel: cotton(0x466069), belt: leather(0x4a2412), accent: satin(0xd89a34), trousers: wool(0x26242a), shoes: shoe(0x4a1a1e), accent2: { color: 0x9c1f2c, rough: 0.2 } } }],
   },
   {
     id: 'odette', name: 'Odette', title: 'La chanteuse', blurb: '', skin: 0xf3c8aa, lips: 0xb8323c, hair: 0xd8a24a, brow: 0x9a6a2c, iris: 0x4a7f9c,

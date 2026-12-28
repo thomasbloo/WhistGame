@@ -14,7 +14,7 @@ export interface PersonDef {
   body: BodyDef;
   head: HeadDef;
   hair: (h: HeadCtx) => Part[];
-  /** Quatre tenues : casino, ville, années 1920, tropiques (une seule pour les figurants). */
+  /** Cinq tenues : casino, ville, années 1920, tropiques, terrasse (une ou deux pour les figurants). */
   outfits: ((c: Ctx, h: HeadCtx) => Part[])[];
 }
 const A = (...r: number[]): [number, number, number][] => r.map((v, i) => [i / (r.length - 1), v, v]);
@@ -61,6 +61,43 @@ function brimHat(h: HeadCtx, o: { y: number; tall: number; rx: number; rz: numbe
   const band: Sdf = (x, y, z) => Math.max(crown(x, y, z) - 0.004, Math.abs(y - (o.band ?? 0.022)) - (o.band ?? 0.022) * 0.85);
   return [h.part('hat', T(union(crown, brim)), { h: 0.0055, err: 0.003, soft: 0.2 }), h.part('hatBand', T(band), { h: 0.0045, err: 0.002, thin: true })];
 }
+
+/** Béret : galette souple penchée d'un côté, et sa queue. */
+function beret(h: HeadCtx, o: { y: number; r: number; z: number; lean: number }): Part[] {
+  const c: V3 = [o.lean, o.y, o.z], k = o.lean / 0.11;
+  const T = (f: Sdf): Sdf => (x, y, z) => f(x - c[0], y - c[1] + k * (x - c[0]) + 0.12 * (z - c[2]), z - c[2]);
+  const pan = T(ellipsoid([0, 0, 0], [o.r, 0.056, o.r]));
+  // Coiffe ajustée au crâne sous la galette
+  const rim: Sdf = (x, y, z) => Math.max(h.skull(x, y, z) - 0.017, c[1] - 0.062 - k * (x - c[0]) * 0.5 - 0.12 * (z - c[2]) - y);
+  return [h.part('hat', union(round(0.010, pan, rim), T(cone([0, 0.048, 0], [0.004, 0.080, 0], 0.008, 0.005))), { h: 0.0055, err: 0.003, soft: 0.2 })];
+}
+/** Écharpe : tour de cou et pan tombant sur la poitrine. */
+function scarf(c: Ctx, y: number, r: number, th: number, end: [number, number, number]): Part[] {
+  const front = (x: number, yy: number) => { let z = 0.5; while (z > -0.1 && c.torso(x, yy, z) > end[2]) z -= 0.002; return z; };
+  const x0 = Math.sign(end[0]) * r * 0.45, pts = Array.from({ length: 5 }, (_, i): V3 => { const t = i / 4, x = x0 + (end[0] - x0) * t, yy = y - 0.02 + (end[1] - y + 0.02) * t; return [x, yy, front(x, yy)]; });
+  const nk: Part['weights'] = () => [['chest', 0.75], ['neck', 0.25]];
+  return [
+    c.part('accent', union(ring([0, y, 0.008], [0, 1, 0.24], r, th * 0.72, 1.5), ring([0, y + th * 0.75, 0.0], [0.08, 1, 0.20], r * 0.93, th * 0.55, 1.4)), { h: 0.0055, err: 0.003, weights: nk }),
+    c.part('accent', lock(pts, (t) => th * (1.05 + 0.25 * t), () => 0.009, [0, 0.1, 1], 2.4), { h: 0.0050, err: 0.0026 }),
+  ];
+}
+/** Pans de manteau : suivent les cuisses quand le personnage s'assoit. */
+const tails = (c: Ctx, from: number): Part['weights'] => (x, y, z) => {
+  if (y > from) return c.weights(x, y, z);
+  const k = Math.min(1, (from - y) / 0.16), l = 0.5 + 0.5 * Math.max(-1, Math.min(1, x / 0.07));
+  return [['hips', 1 - k * 0.9], ['thighL', k * 0.9 * l], ['thighR', k * 0.9 * (1 - l)]];
+};
+/** Imperméable long, taillé pour le gabarit féminin. */
+const trench = (c: Ctx): Part[] => {
+  const rows: Row[] = [[0.52, 0.190, 0.145, -0.160], [0.70, 0.172, 0.122, -0.145], [0.88, 0.150, 0.098, -0.128], [0.96, 0.125, 0.080, -0.100], ...VJ.slice(2)];
+  return [
+    ...skin(c, { chest: 1.24 }), ...hands(c, 'skin', 'accent2'), top(c, 'shirt', { off: 0.005, hem: 1.05, neck: 0.042 }),
+    { ...top(c, 'top', { off: 0.013, rows, hem: 0.54, v: { yB: 1.14, w: 0.092 }, neck: 0.054, open: -0.012, flare: 0.020, err: 0.003 }), weights: tails(c, 0.90) }, lapels(c, 'lapel', { off: 0.013, rows, yB: 1.14, w: 0.092, width: 0.060 }),
+    ...sleeves(c, 'top', { end: 0.47, off: 0.014, puff: 0.006, cuff: { slot: 'top', w: 0.028, off: 0.006 } }), ...belt(c, 'belt', 1.050, 0.017, 0.026, 'gold'),
+    buttons(c, 'button', [[0.038, 1.115], [-0.038, 1.115], [0.045, 0.985], [-0.045, 0.985]], 0.017, 0.0085), ...scarf(c, 1.330, 0.052, 0.015, [-0.035, 1.235, 0.020]),
+    ...trousers(c, { waist: 1.0, hem: 0.12, thigh: A(0.072, 0.064, 0.050), calf: A(0.049, 0.048, 0.036) }), ...shoes(c, 'heel', 1.0),
+  ];
+};
 
 // ————————————————————————————————————————————————— Bruno
 
@@ -142,6 +179,13 @@ const BRUNO: PersonDef = {
       top(c, 'top', { off: 0.016, hem: 0.72, v: { yB: 1.02, w: 0.24 }, neck: 0.17, open: 0.028, flare: 0.03 }), ...sleeves(c, 'top', { end: 0.30, off: 0.022, puff: 0.012, cuff: { slot: 'top', w: 0.035, off: 0.012 } }),
       ...collar(c, 'top', { r: 0.14, front: 0.13, back: 0.06, gap: 0.075, slope: 0.7, top: 1.465, stand: false }), ...garland(c, 0.24, 0.02),
       ...trousers(c, { waist: 0.86, hem: 0.44, thigh: A(0.112, 0.112, 0.112), cuff: { h: 0.045, off: 0.008 } }), ...shoes(c, 'sandal', 1.3),
+    ],
+    // Terrasse : marinière, foulard noué et pantalon retroussé.
+    (c, h) => [
+      ...skin(c, { arms: 0.42, chest: 1.26 }), ...hands(c), top(c, 'top', { off: 0.016, hem: 0.755, neck: 0.165 }), ...sleeves(c, 'top', { end: 0.42, off: 0.016, puff: 0.006, cuff: { slot: 'top', w: 0.06, off: 0.012 } }),
+      ...scarf(c, 1.452, 0.196, 0.034, [0.07, 1.25, 0.024]),
+      ...trousers(c, { waist: 0.84, hem: 0.20, thigh: A(0.104, 0.096, 0.080), calf: A(0.080, 0.078, 0.070), cuff: { h: 0.045, off: 0.010 } }), ...shoes(c, 'sneaker', 1.3), watch(c),
+      ...beret(h, { y: 0.392, r: 0.168, z: -0.030, lean: 0.034 }),
     ],
   ],
 };
@@ -243,6 +287,8 @@ const VICTORIA: PersonDef = {
       ...collar(c, 'top', { r: 0.05, front: 0.06, back: 0.035, gap: 0.035, slope: 0.7, top: 1.36, stand: false }), chain(c, 'gold', 0.06, 0.006, 0.004, 0.055),
       ...trousers(c, { waist: 0.99, hem: 0.10, thigh: A(0.082, 0.084, 0.090), calf: A(0.090, 0.097, 0.106), creased: true }), ...belt(c, 'belt', 0.985, 0.014, 0.014, 'gold'), ...shoes(c, 'sandal', 1.0),
     ],
+    // Terrasse : imperméable ceinturé et foulard de soie.
+    (c) => trench(c),
   ],
 };
 
@@ -321,6 +367,15 @@ const MARCEL: PersonDef = {
       ...collar(c, 'top', { r: 0.090, front: 0.085, back: 0.045, gap: 0.03, slope: 0.6, top: 1.372, stand: false }), buttons(c, 'button', [[0, 1.12], [0, 1.03], [0, 0.94], [0, 0.85]], 0.015, 0.0075),
       ...trousers(c, { waist: 0.86, hem: 0.44, thigh: A(0.115, 0.115, 0.112), cuff: { h: 0.04, off: 0.006 } }), ...shoes(c, 'sandal', 1.1), watch(c),
       ...brimHat(h, { y: 0.232, tall: 0.105, rx: 0.128, rz: 0.138, brim: 0.075, dz: 0.002, tilt: -0.05, pinch: 0.014, band: 0.018, droop: 0.4 }),
+    ],
+    // Terrasse : cardigan à grosses mailles, écharpe et béret.
+    (c, h) => [
+      ...skin(c, { chest: 1.26 }), ...hands(c), top(c, 'shirt', { off: 0.008, hem: 0.80, neck: 0.080 }), buttons(c, 'button', [[0, 1.02], [0, 0.94]], 0.010, 0.007),
+      top(c, 'top', { off: 0.022, hem: 0.69, v: { yB: 1.00, w: 0.13 }, neck: 0.098, open: 0.020, flare: 0.020 }), lapels(c, 'topTrim', { off: 0.022, yB: 1.00, w: 0.13, width: 0.045, shawl: true }),
+      ...sleeves(c, 'top', { end: 0.50, off: 0.022, puff: 0.010, cuff: { slot: 'topTrim', w: 0.045, off: 0.006 } }), buttons(c, 'gold', [[0.03, 0.945], [0.03, 0.865], [0.03, 0.785]], 0.026, 0.010),
+      ...scarf(c, 1.335, 0.094, 0.026, [-0.07, 1.13, 0.034]),
+      ...trousers(c, { waist: 0.88, hem: 0.095, thigh: A(0.108, 0.104, 0.092), calf: A(0.090, 0.086, 0.080), cuff: { h: 0.04, off: 0.007 } }), ...shoes(c, 'oxford', 1.1),
+      ...beret(h, { y: 0.284, r: 0.152, z: -0.015, lean: -0.032 }),
     ],
   ],
 };
@@ -410,6 +465,15 @@ const ROXIE: PersonDef = {
       top(c, 'top', { off: 0.018, hem: 0.90, neck: 0.066, open: 0.062, flare: 0.012 }), ...sleeves(c, 'top', { end: 0.135, off: 0.020, puff: 0.012 }), ...collar(c, 'top', { r: 0.055, front: 0.065, back: 0.04, gap: 0.05, slope: 0.7, top: 1.325, stand: false }),
       ...trousers(c, { waist: 0.90, hem: 0.585, thigh: A(0.086, 0.092, 0.095), cuff: { h: 0.028, off: 0.005 } }), ...belt(c, 'belt', 0.89, 0.012, 0.012, 'gold'), chain(c, 'gold', 0.065, 0.004, 0.0036, 0.05), ...shoes(c, 'sandal', 0.98), watch(c, -1),
     ],
+    // Terrasse : blouson de jean, marinière et foulard dans les cheveux.
+    (c, h) => [
+      ...skin(c, { chest: 1.18 }), ...hands(c, 'skin', 'accent2'), top(c, 'shirt', { off: 0.006, hem: 0.90, neck: 0.062 }), chain(c, 'gold', 0.055, 0.010, 0.0036, 0.05),
+      top(c, 'top', { off: 0.019, hem: 0.955, neck: 0.060, open: 0.045, v: { yB: 1.10, w: 0.10 } }), ...collar(c, 'top', { r: 0.058, front: 0.060, back: 0.042, gap: 0.055, slope: 0.6, top: 1.325, stand: false, thick: 0.006 }),
+      ...sleeves(c, 'top', { end: 0.34, off: 0.018, puff: 0.010, cuff: { slot: 'topTrim', w: 0.045, off: 0.008 } }), ...skin(c, { arms: 0.34 }).slice(1),
+      buttons(c, 'gold', [[0.062, 1.10], [0.062, 1.04], [-0.062, 1.10], [-0.062, 1.04]], 0.022, 0.0065),
+      ...trousers(c, { waist: 0.925, hem: 0.115, thigh: A(0.082, 0.078, 0.070), calf: A(0.070, 0.070, 0.066), cuff: { h: 0.045, off: 0.007 } }), ...belt(c, 'belt', 0.918, 0.012, 0.013, 'gold'), ...shoes(c, 'hightop', 1.08), watch(c, -1),
+      h.part('accent', (x, y, z) => Math.max(Math.abs(h.skull(x, y, z) - 0.024) - 0.007, Math.abs(y - 0.236 - z * 0.10) - 0.020, -z - 0.06), { h: 0.0042, err: 0.002 }),
+    ],
   ],
 };
 
@@ -492,13 +556,23 @@ const TONY: PersonDef = {
       ...collar(c, 'top', { r: 0.066, front: 0.085, back: 0.045, gap: 0.030, slope: 0.62, top: 1.425, stand: false }), buttons(c, 'button', [[0, 1.09], [0, 1.0], [0, 0.91]], 0.017, 0.0065),
       ...trousers(c, { waist: 0.93, hem: 0.56, thigh: A(0.092, 0.094, 0.094), cuff: { h: 0.04, off: 0.006 }, creased: true }), ...shoes(c, 'loafer', 1.08), watch(c), ...glasses(h, G_TONY),
     ],
+    // Terrasse : col roulé, long manteau camel et écharpe.
+    (c, h) => {
+      const rows: Row[] = [[0.50, 0.215, 0.150, -0.165], [0.66, 0.195, 0.135, -0.150], ...c.d.torso.slice(1).map((r): Row => (r[0] < 0.9 ? [r[0], r[1] + 0.025, r[2] + 0.018, r[3] - 0.018, r[4] ?? 2.4] : r))];
+      return [
+        ...skin(c, { chest: 1.33 }), ...hands(c), top(c, 'shirt', { off: 0.008, hem: 0.92, neck: 0.064 }), c.part('shirt', ring([0, 1.392, 0.004], [0, 1, 0.12], 0.060, 0.016, 1.6), { h: 0.0044, err: 0.002, weights: () => [['chest', 0.6], ['neck', 0.4]] }),
+        { ...top(c, 'top', { off: 0.020, rows, hem: 0.52, v: { yB: 1.02, w: 0.125 }, neck: 0.076, open: 0.030, flare: 0.020 }), weights: tails(c, 0.80) }, lapels(c, 'lapel', { off: 0.020, rows, yB: 1.02, w: 0.125, width: 0.070 }),
+        ...sleeves(c, 'top', { end: 0.51, off: 0.020, cuff: undefined as never }), buttons(c, 'button', [[0.045, 0.97], [0.045, 0.89]], 0.026, 0.011), ...scarf(c, 1.375, 0.078, 0.022, [0.075, 1.04, 0.040]),
+        ...trousers(c, { waist: 0.98, hem: 0.095, thigh: A(0.088, 0.082, 0.068), calf: A(0.067, 0.065, 0.058), creased: true }), ...shoes(c, 'loafer', 1.08), ...glasses(h, G_TONY),
+      ];
+    },
   ],
 };
 const G_TONY = { y: 0.160, w: 0.058, h: 0.036, gap: 0.012, tilt: -0.12, dz: 0.030, ear: 0.088 };
 
 // ————————————————————————————————————————————————— Figurants du casino
 
-interface Extra { id: string; k: number; female?: boolean; head: Partial<HeadDef>; hair: PersonDef['hair']; outfit: PersonDef['outfits'][0] }
+interface Extra { id: string; k: number; female?: boolean; head: Partial<HeadDef>; hair: PersonDef['hair']; outfit: PersonDef['outfits'][0]; stroll?: PersonDef['outfits'][0] }
 /** Silhouette plus simple, déclinée des gabarits féminin et masculin. */
 function extra(o: Extra): PersonDef {
   const m = o.female ? VICTORIA : TONY;
@@ -507,7 +581,7 @@ function extra(o: Extra): PersonDef {
     id: o.id,
     build: o.female ? { ...B, chinY: 1.40, neckY: 1.325 } : { ...B, chinY: 1.44, headZ: 0.012 },
     body: o.female ? { ...m.body, neck: [0.036, 0.040] } : { ...m.body, neck: [0.052, 0.060], torso: m.body.torso.map(([y, w, f, b, n]): Row => [y, w * o.k, f * o.k, b * o.k, n ?? 2.4]) },
-    head: { ...m.head, ...o.head }, hair: o.hair, outfits: [o.outfit],
+    head: { ...m.head, ...o.head }, hair: o.hair, outfits: o.stroll ? [o.outfit, o.stroll] : [o.outfit],
   };
 }
 const MAN_SKULL: Row[] = [
@@ -547,6 +621,7 @@ const ARMAND = extra({
 });
 const GASTON = extra({
   id: 'gaston', k: 1.18, head: { ...MAN, mouth: { kind: 'line', w: 0.04, y: 0.062, curve: 0.010, r: 0.0028 }, brow: { pts: [[0.014, 0.186], [0.038, 0.194], [0.064, 0.194], [0.084, 0.182]], h: 0.013, t: 0.009, tip: 0.5 } }, outfit: (c) => suit(c, true),
+  stroll: (c, h) => [...suit(c, false), ...scarf(c, 1.375, 0.084, 0.022, [0.07, 1.10, 0.040]), ...brimHat(h, { y: 0.222, tall: 0.100, rx: 0.114, rz: 0.128, brim: 0.052, dz: -0.006, tilt: -0.06, pinch: 0.020, band: 0.018 })],
   hair: (h) => [h.part('hair', cap(h, 0.010, (_x, y, z) => Math.max(z - 0.005, y - 0.165, 0.055 - y)), { h: 0.0055, err: 0.003 }), ...glasses(h, { y: 0.150, w: 0.050, h: 0.05, gap: 0.016, round: true, dz: 0.022, ear: 0.094 })],
 });
 const LADY: Partial<HeadDef> = { eye: { x: 0.043, y: 0.139, r: 0.0265, open: 0.36, low: 0.32, tilt: 0.18, wing: true, lash: 0.0038 }, mouth: { kind: 'line', w: 0.034, y: 0.066, curve: 0.007, lip: 0.0115, r: 0.0016 } };
@@ -570,7 +645,7 @@ const bob = (h: HeadCtx, curls: boolean): Part[] => {
     : [both([[0.03, 0.225, 0.092], [0.075, 0.225, 0.07], [0.105, 0.165, 0.045], [0.110, 0.095, 0.045], [0.085, 0.055, 0.075]], taper(0.02, 0.034, 0.5, 0.004), taper(0.012, 0.022, 0.5, 0.003), [0.7, 0.4, 0.4], 1.8), both([[0.03, 0.27, 0.0], [0.09, 0.225, -0.05], [0.112, 0.14, -0.05], [0.09, 0.05, -0.04]], taper(0.03, 0.045, 0.5, 0.01), taper(0.016, 0.026, 0.5, 0.006), [0.8, 0.3, -0.3], 1.8), ellipsoid([0, 0.14, -0.085], [0.095, 0.11, 0.055])];
   return [h.part('hair', round(0.008, base, ...mass), { h: 0.0058, err: 0.0046, tris: 620 }), h.part('gold', mirror(union(sphere([h.anchors.ear[0] + 0.004, h.anchors.ear[1] - 0.012, h.anchors.ear[2] + 0.008], 0.009), cone([h.anchors.ear[0] + 0.004, h.anchors.ear[1] - 0.012, h.anchors.ear[2] + 0.008], [h.anchors.ear[0] + 0.004, h.anchors.ear[1] - 0.05, h.anchors.ear[2] + 0.008], 0.003, 0.007))), { h: 0.003, err: 0.0012, thin: true })];
 };
-const COLETTE = extra({ id: 'colette', k: 1, female: true, head: LADY, hair: (h) => bob(h, false), outfit: gown });
+const COLETTE = extra({ id: 'colette', k: 1, female: true, head: LADY, hair: (h) => bob(h, false), outfit: gown, stroll: trench });
 const ODETTE = extra({ id: 'odette', k: 1, female: true, head: LADY, hair: (h) => bob(h, true), outfit: gown });
 
 export const PEOPLE: PersonDef[] = [BRUNO, VICTORIA, MARCEL, ROXIE, TONY, LUCIEN, ARMAND, GASTON, COLETTE, ODETTE];
@@ -578,5 +653,6 @@ export const PEOPLE: PersonDef[] = [BRUNO, VICTORIA, MARCEL, ROXIE, TONY, LUCIEN
 export const HAIR_VARIANT: Record<string, (h: HeadCtx) => Part[]> = {
   'bruno-2': (h) => brunoHair(h, true), 'marcel-1': (h) => marcelHair(h, true), 'marcel-3': (h) => marcelHair(h, true), 'tony-2': (h) => tonyHair(h, true),
   'victoria-2': (h) => victoriaHair(h, true), 'roxie-3': (h) => roxieHair(h, true),
+  'bruno-4': (h) => brunoHair(h, true), 'marcel-4': (h) => marcelHair(h, true),
 };
 void box; void cut; void flipX;
