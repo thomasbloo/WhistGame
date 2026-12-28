@@ -209,7 +209,7 @@ async function desktop() {
   for (let i = 0; i < 10; i++) await button(p, 'Moins').click();
   check((await p.locator('.setup output').innerText()) === '3', 'maximum réglé à 3 cartes');
   check(/5 donnes/.test(await p.locator('.summary').innerText()), 'séquence annoncée : 5 donnes');
-  await button(p, 'Entrer dans le salon').click();
+  await button(p, LIEU === 'place' ? 'Entrer sur la place' : 'Entrer dans le salon').click();
   await p.waitForFunction(() => window.__whist.mode === 'walk', null, { timeout: 60_000 });
   await p.waitForTimeout(900);
   await shot(p, '03-marche');
