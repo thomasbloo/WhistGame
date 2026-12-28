@@ -33,7 +33,9 @@ async function table(names: string[], o: Parameters<Client['create']>[0] = {}): 
 async function launch(list: Client[]): Promise<void> {
   const [host, ...others] = list as [Client, ...Client[]];
   for (const c of others) c.send({ t: 'pret', ready: true });
-  await host.until('tout le monde prêt', () => host.room!.seats.every((s) => s.host || s.ready));
+  // L'hôte doit d'abord avoir vu arriver tout le monde : une chaise de bot compte comme prête.
+  const here = () => host.room!.seats.filter((s) => s.who === 'humain');
+  await host.until('tout le monde prêt', () => here().length === list.length && here().every((s) => s.host || s.ready));
   host.send({ t: 'lancer' });
   await Promise.all(list.map((c) => c.until('l’installation', () => c.room!.phase !== 'salon')));
   for (const c of list) c.send({ t: 'decor', d: { k: 'assis' } });

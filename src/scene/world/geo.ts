@@ -4,7 +4,8 @@
  */
 export type P3 = [number, number, number];
 export type MatKey =
-  | 'walnut' | 'parquet' | 'wallpaper' | 'marble' | 'carpet' | 'city' | 'plaster' | 'brass' | 'velvet' | 'fabric' | 'glow' | 'bottle' | 'mirror' | 'leaf' | 'lacquer';
+  | 'walnut' | 'parquet' | 'wallpaper' | 'marble' | 'carpet' | 'city' | 'plaster' | 'brass' | 'velvet' | 'fabric' | 'glow' | 'bottle' | 'mirror' | 'leaf' | 'lacquer'
+  | 'cobble' | 'stucco' | 'tile' | 'sky';
 
 export interface Group {
   position: number[];
@@ -39,7 +40,14 @@ export class Geo {
   private m: Mat = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
   private stack: Mat[] = [];
   /** Finesse maximale des subdivisions, en mètres (support de la lumière précalculée). */
-  constructor(readonly step = 0.14) {}
+  constructor(public step = 0.14) {}
+  /** Petits objets : pas besoin de découper leurs faces pour porter la lumière. */
+  coarse(f: () => void, step = 0.9): void {
+    const was = this.step;
+    this.step = step;
+    f();
+    this.step = was;
+  }
 
   at(x: number, y: number, z: number, f: () => void, ry = 0, s = 1, rx = 0, rz = 0): void {
     this.stack.push(this.m);

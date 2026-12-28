@@ -15,7 +15,7 @@
     "bake:cards": "tsx tools/bake-cards.ts",
     "bake:textures": "tsx tools/bake-textures.ts",
     "bake:characters": "tsx tools/bake-characters.ts",
-    "bake:light": "tsx tools/bake-light.ts",
+    "bake:light": "tsx tools/bake-light.ts && LIEU=place tsx tools/bake-light.ts",
     "serveur": "tsx server/index.ts",
     "build:serveur": "vite build -c vite.server.config.ts",
     "e2e": "node tools/e2e.mjs"

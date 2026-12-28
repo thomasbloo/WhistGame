@@ -222,7 +222,7 @@ export class Friends {
       else this.showLobby();
       const mine = r.seats[r.you]!.look, was = old?.seats[old.you]?.look;
       if (!was || was.id !== mine.id || was.outfit !== mine.outfit) this.g.present(mine);
-      if (!old || old.options.felt !== r.options.felt || old.options.place !== r.options.place) this.g.setDecor(r.options.place, r.options.felt);
+      if (!old || old.options.felt !== r.options.felt || old.options.place !== r.options.place) void this.g.setDecor(r.options.place, r.options.felt);
       return;
     }
     this.lobby = null;
@@ -268,7 +268,7 @@ export class Friends {
     });
     g.show(this.lobby.root);
     g.present(r.seats[r.you]!.look);
-    g.setDecor(r.options.place, r.options.felt);
+    void g.setDecor(r.options.place, r.options.felt);
   }
   private async invite(): Promise<string> {
     const u = new URL(location.href);

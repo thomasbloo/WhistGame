@@ -121,7 +121,7 @@ export function buildRoom(): Geo {
 // ————————————————————————————————————————————————— Ornements
 
 /** Barre fine entre deux points du plan XY local, posée à z. */
-function bar2(g: Geo, x0: number, y0: number, x1: number, y1: number, w: number, z: number, c: RGB, k: 'brass' | 'glow' = 'brass', d = 0.012): void {
+export function bar2(g: Geo, x0: number, y0: number, x1: number, y1: number, w: number, z: number, c: RGB, k: 'brass' | 'glow' = 'brass', d = 0.012): void {
   const l = Math.hypot(x1 - x0, y1 - y0);
   if (l < 1e-4) return;
   // Face avant biseautée ; les flancs ne sont ajoutés qu'aux profils épais.
@@ -133,7 +133,7 @@ function bar2(g: Geo, x0: number, y0: number, x1: number, y1: number, w: number,
   face(-vx, -vy, zf, zf, vx, vy, [0, 0, 1]);
   if (d > 0.015) { face(vx, vy, zf, z - d / 2, vx, vy, [-uy, ux, 0]); face(-vx, -vy, z - d / 2, zf, -vx, -vy, [uy, -ux, 0]); }
 }
-function arc2(g: Geo, cx: number, cy: number, r: number, a0: number, a1: number, w: number, z: number, c: RGB, n = 12, d = 0.012): void {
+export function arc2(g: Geo, cx: number, cy: number, r: number, a0: number, a1: number, w: number, z: number, c: RGB, n = 12, d = 0.012): void {
   n = Math.min(n, Math.max(4, Math.ceil(Math.abs(a1 - a0) / 0.16)));
   for (let i = 0; i < n; i++) {
     const a = a0 + ((a1 - a0) * i) / n, b = a0 + ((a1 - a0) * (i + 1)) / n;
@@ -150,7 +150,7 @@ function fan(g: Geo, cx: number, cy: number, r: number, half: number, rays: numb
   arc2(g, cx, cy, r * inner, Math.PI / 2 - half, Math.PI / 2 + half, w, z, c, 6);
 }
 /** Cadre de laiton à angles rentrants. */
-function frame(g: Geo, x0: number, y0: number, x1: number, y1: number, n: number, w = 0.014, z = 0.01, c: RGB = C.brass): void {
+export function frame(g: Geo, x0: number, y0: number, x1: number, y1: number, n: number, w = 0.014, z = 0.01, c: RGB = C.brass): void {
   const p: [number, number][] = [[x0 + n, y0], [x1 - n, y0], [x1 - n, y0 + n], [x1, y0 + n], [x1, y1 - n], [x1 - n, y1 - n], [x1 - n, y1], [x0 + n, y1], [x0 + n, y1 - n], [x0, y1 - n], [x0, y0 + n], [x0 + n, y0 + n]];
   p.forEach((a, i) => { const b = p[(i + 1) % p.length]!; bar2(g, a[0], a[1], b[0], b[1], w, z, c); });
 }
@@ -471,7 +471,7 @@ function curtain(g: Geo, x: number, s: number): void {
 // ————————————————————————————————————————————————— Bar
 
 const BOTTLES: RGB[] = [rgb(0x2f6b3a), rgb(0x8a3d12), rgb(0x1b4a2c), rgb(0xb06a18), rgb(0x7a1420), rgb(0xd8cba4), rgb(0x1d3f6b), rgb(0xc9862a), rgb(0x4a2210)];
-function bottle(g: Geo, x: number, y: number, z: number, kind: number): void {
+export function bottle(g: Geo, x: number, y: number, z: number, kind: number): void {
   const h = 0.26 + ((kind * 37) % 10) * 0.012, r = 0.036 + (kind % 3) * 0.006, c = BOTTLES[kind % BOTTLES.length]!;
   g.at(x, y, z, () => {
     const b = h * (0.52 + (kind % 4) * 0.045);
@@ -480,7 +480,7 @@ function bottle(g: Geo, x: number, y: number, z: number, kind: number): void {
     g.prism('plaster', [[r * 1.04 + 0.001, b * 0.25], [r * (kind % 2 ? 1.10 : 1.04) + 0.001, b * 0.72]], 8, kind % 2 ? C.ivory : C.cream);
   });
 }
-function glass(g: Geo, x: number, y: number, z: number): void {
+export function glass(g: Geo, x: number, y: number, z: number): void {
   g.at(x, y, z, () => g.prism('bottle', [[0, 0], [0.032, 0], [0.032, 0.004], [0.004, 0.008], [0.004, 0.075], [0.046, 0.13], [0.047, 0.133]], 10, [0.75, 0.8, 0.78]));
 }
 /** Surface extrudée le long d'un arc horizontal : profil [décalage radial, hauteur]. */

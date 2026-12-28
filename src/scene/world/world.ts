@@ -3,10 +3,11 @@ import {
   PMREMGenerator, PointLight, Scene, SpotLight, Vector3, type Material, type Texture, type WebGLRenderer,
 } from 'three';
 import { fetchGz } from '../characters/model';
-import type { Geo, MatKey } from './geo';
+import type { PlaceId } from '../../net/protocol';
+import type { MatKey } from './geo';
 import { feltTexture, liveMaterial, loadTextures, staticMaterial, type TextureSet } from './materials';
-import { CASINO, type Place } from './place';
-import { LAMP_Y, TABLE, buildChair, buildRoom, buildTable } from './room';
+import { CASINO, placeById, type Place } from './place';
+import { LAMP_Y, TABLE } from './room';
 
 export interface Chair {
   root: Group;
@@ -23,7 +24,17 @@ function toGeometry(g: { position: number[]; normal: number[]; uv: number[]; col
   return b;
 }
 
-/** Le salon : décor précalculé, table, fauteuils, éclairage de la partie. */
+/** Un lieu prêt à l'affichage. Les deux gardent leur géométrie : on passe de l'un à l'autre sans recharger. */
+interface Loaded {
+  root: Group;
+  table: Group;
+  felt: Mesh;
+  chairParts: { geometry: BufferGeometry; material: Material }[];
+  backdrop: MeshBasicMaterial | null;
+  environment: Texture | null;
+}
+
+/** Le lieu : décor précalculé, table, sièges, éclairage de la partie. */
 export class World {
   place: Place = CASINO;
   readonly scene = new Scene();
@@ -32,8 +43,10 @@ export class World {
   readonly lampLight: SpotLight;
   readonly fill: PointLight;
   private textures: TextureSet = {};
-  private felt: Mesh | null = null;
-  private chairParts: { geometry: BufferGeometry; material: Material }[] = [];
+  private readonly hemisphere = new HemisphereLight();
+  private readonly loaded = new Map<PlaceId, Loaded>();
+  private here!: Loaded;
+  private felt = '#0b5341';
   private blob: Texture;
 
   private constructor() {
@@ -51,43 +64,59 @@ export class World {
     // Rebond chaud du feutre et des cartes sur les visages.
     this.fill = new PointLight(0xffdcb8, 2.6, 4.5, 1.6);
     this.fill.position.set(0, 1.5, 0);
-    this.scene.add(lamp, lamp.target, this.fill, new HemisphereLight(0x6f86c8, 0x7a4a2a, 0.9));
+    this.scene.add(lamp, lamp.target, this.fill, this.hemisphere, this.table);
     this.blob = blobTexture();
   }
 
-  static async load(onProgress: (done: number) => void): Promise<World> {
+  static async load(id: PlaceId, onProgress: (f: number) => void): Promise<World> {
     const w = new World();
-    let done = 0;
-    const tick = () => onProgress(++done);
-    const [tex, light] = await Promise.all([loadTextures(tick), fetchGz('models/room-light.bin').finally(tick)]);
-    w.textures = tex;
-    w.assemble(new Uint8Array(light));
+    await w.prepare(id, onProgress);
+    w.show(id);
     return w;
   }
 
-  private assemble(light: Uint8Array): void {
-    const room = buildRoom();
-    let offset = 0;
-    for (const [key, g] of room.groups) {
+  /** Charge et assemble un lieu, sans l'afficher. */
+  async prepare(id: PlaceId, onProgress?: (f: number) => void): Promise<void> {
+    if (this.loaded.has(id)) return;
+    const place = placeById(id);
+    let done = 0;
+    const tick = () => onProgress?.(++done / (place.textures.length + 1));
+    const [, light] = await Promise.all([loadTextures(place.textures, this.textures, tick), fetchGz(place.light).finally(tick)]);
+    if (!this.loaded.has(id)) this.loaded.set(id, this.assemble(place, new Uint8Array(light)));
+  }
+  /** Affiche un lieu déjà préparé. */
+  show(id: PlaceId): void {
+    const p = (this.place = placeById(id)), l = this.loaded.get(id)!;
+    for (const o of this.loaded.values()) o.root.removeFromParent();
+    this.scene.add(l.root);
+    this.table.clear();
+    this.table.add(l.table);
+    this.here = l;
+    (this.scene.background as Color).setHex(p.background);
+    this.lampLight.color.setHex(p.lamp.color);
+    this.lampLight.intensity = p.lamp.intensity;
+    this.lampLight.position.y = p.lamp.y;
+    this.lampLight.angle = p.lamp.angle;
+    this.fill.color.setHex(p.fill.color);
+    this.fill.intensity = p.fill.intensity;
+    this.hemisphere.color.setHex(p.sky.above);
+    this.hemisphere.groundColor.setHex(p.sky.below);
+    this.hemisphere.intensity = p.sky.intensity;
+    this.scene.environment = l.environment;
+    this.setFelt(this.felt);
+  }
+
+  private assemble(place: Place, light: Uint8Array): Loaded {
+    const root = new Group();
+    let offset = 0, backdrop: MeshBasicMaterial | null = null;
+    for (const [key, g] of place.build().groups) {
       const n = g.position.length / 3;
       const geometry = toGeometry(g);
       const slice = light.slice(offset * 4, (offset + n) * 4);
       offset += n;
       let material: Material;
       if (key === 'glow') material = new MeshBasicMaterial({ vertexColors: true });
-      else if (key === 'city') {
-        const m = new MeshBasicMaterial({ map: this.textures.city!, color: new Color(0.46, 0.54, 0.58) });
-        m.onBeforeCompile = (s) => {
-          s.uniforms.uTime = this.cityTime;
-          s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uTime;').replace('#include <map_fragment>', `#include <map_fragment>
-            vec2 cellId = floor(vMapUv * vec2(158.0, 54.0));
-            float rnd = fract(sin(dot(cellId, vec2(12.9898, 78.233))) * 43758.5453);
-            float warm = smoothstep(0.10, 0.30, diffuseColor.r - diffuseColor.b);
-            float on = rnd > 0.72 ? smoothstep(-0.15, 0.15, sin(uTime * (0.10 + rnd * 0.25) + rnd * 90.0)) : 1.0;
-            diffuseColor.rgb *= mix(1.0, 0.22 + 1.05 * on, warm);`);
-        };
-        material = m;
-      }
+      else if (key === 'city' || key === 'sky') material = backdrop = this.painted(key, place);
       else {
         geometry.setAttribute('aLight', new BufferAttribute(slice, 4, true));
         material = staticMaterial(key, this.textures);
@@ -95,26 +124,38 @@ export class World {
       const mesh = new Mesh(geometry, material);
       mesh.name = `room-${key}`;
       mesh.matrixAutoUpdate = false;
-      this.scene.add(mesh);
+      root.add(mesh);
     }
     if (offset * 4 !== light.length) console.error('Lumière précalculée désynchronisée : relancer « npm run bake:light ».');
 
-    this.addLive(buildTable(), this.table, true);
-    this.scene.add(this.table);
-    this.chairParts = [...buildChair().groups].map(([key, g]) => ({ geometry: toGeometry(g), material: liveMaterial(key, this.textures) }));
-  }
-
-  private addLive(geo: Geo, parent: Group, table: boolean): void {
-    for (const [key, g] of geo.groups) {
+    const table = new Group();
+    let felt: Mesh | null = null;
+    for (const [key, g] of place.table().groups) {
       const material = liveMaterial(key as MatKey, this.textures);
       // Sous le lustre, un bord trop poli éblouirait et noierait le compteur d'en face.
-      if (table) material.roughness = Math.max(0.58, material.roughness);
+      material.roughness = Math.max(0.58, material.roughness);
       const mesh = new Mesh(toGeometry(g), material);
       mesh.receiveShadow = true;
-      mesh.castShadow = table && key !== 'carpet';
-      if (key === 'carpet') this.felt = mesh;
-      parent.add(mesh);
+      mesh.castShadow = key !== 'carpet';
+      if (key === 'carpet') felt = mesh;
+      table.add(mesh);
     }
+    const chairParts = [...place.chair().groups].map(([key, g]) => ({ geometry: toGeometry(g), material: liveMaterial(key, this.textures) }));
+    return { root, table, felt: felt!, chairParts, backdrop, environment: null };
+  }
+  /** Fond lointain, peint et sans éclairage : la ville derrière les vitres, ou le ciel du soir. */
+  private painted(key: 'city' | 'sky', place: Place): MeshBasicMaterial {
+    const m = new MeshBasicMaterial({ map: this.textures[key]!, color: new Color(...place.tint) });
+    if (key === 'city') m.onBeforeCompile = (s) => {
+      s.uniforms.uTime = this.cityTime;
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uTime;').replace('#include <map_fragment>', `#include <map_fragment>
+        vec2 cellId = floor(vMapUv * vec2(158.0, 54.0));
+        float rnd = fract(sin(dot(cellId, vec2(12.9898, 78.233))) * 43758.5453);
+        float warm = smoothstep(0.10, 0.30, diffuseColor.r - diffuseColor.b);
+        float on = rnd > 0.72 ? smoothstep(-0.15, 0.15, sin(uTime * (0.10 + rnd * 0.25) + rnd * 90.0)) : 1.0;
+        diffuseColor.rgb *= mix(1.0, 0.22 + 1.05 * on, warm);`);
+    };
+    return m;
   }
 
   private showAt = new Vector3(0, 0, 3.55);
@@ -126,7 +167,7 @@ export class World {
   lightShowcase(on: boolean): void {
     if (on) this.fill.position.set(this.showAt.x + 0.7, 2.0, this.showAt.z + 1.7);
     else this.fill.position.set(0, 1.5, 0);
-    this.fill.intensity = on ? 7 : 2.6;
+    this.fill.intensity = on ? 7 : this.place.fill.intensity;
     this.fill.distance = on ? 5.5 : 5;
   }
   /** Ville lointaine : quelques fenêtres s'allument et s'éteignent. */
@@ -136,7 +177,8 @@ export class World {
   private readonly cityTime = { value: 0 };
 
   setFelt(color: string): void {
-    const m = this.felt!.material as import('three').MeshStandardMaterial;
+    this.felt = color;
+    const m = this.here.felt.material as import('three').MeshStandardMaterial;
     m.map?.dispose();
     m.map = feltTexture(color, this.textures);
     m.roughness = 0.95;
@@ -150,7 +192,7 @@ export class World {
     for (let i = 0; i < count; i++) {
       const angle = base + seatAngle(i, count, facing);
       const root = new Group();
-      for (const p of this.chairParts) {
+      for (const p of this.here.chairParts) {
         const m = new Mesh(p.geometry, p.material);
         m.receiveShadow = true;
         m.castShadow = false;
@@ -172,20 +214,22 @@ export class World {
     return m;
   }
 
-  /** Capture la pièce éclairée pour les reflets et la lumière ambiante des objets mobiles. */
+  /** Capture le lieu éclairé, une fois pour toutes : reflets et lumière ambiante des objets mobiles. */
   captureEnvironment(renderer: WebGLRenderer): void {
-    const pm = new PMREMGenerator(renderer);
-    const hidden = [this.table, ...this.chairs.map((c) => c.root)];
-    for (const h of hidden) h.visible = false;
-    const city = (this.scene.getObjectByName('room-city') as Mesh | undefined)?.material as MeshBasicMaterial | undefined;
-    const night = city?.color.clone();
-    city?.color.multiplyScalar(0.18); // le parquet ne doit pas bleuir sous les fenêtres
-    const rt = pm.fromScene(this.scene, 0, 0.05, 30, { size: 128, position: new Vector3(0, 1.5, 0.0) });
-    for (const h of hidden) h.visible = true;
-    if (city && night) city.color.copy(night);
-    this.scene.environment = rt.texture;
+    const l = this.here;
+    if (!l.environment) {
+      const pm = new PMREMGenerator(renderer);
+      const others = this.scene.children.filter((o) => o !== l.root && o.visible && !(o as { isLight?: boolean }).isLight);
+      for (const o of others) o.visible = false;
+      const night = l.backdrop?.color.clone();
+      l.backdrop?.color.multiplyScalar(this.place.backdrop); // le parquet ne doit pas bleuir sous les fenêtres
+      l.environment = pm.fromScene(this.scene, 0, 0.05, 30, { size: 128, position: new Vector3(0, 1.5, 0.0) }).texture;
+      for (const o of others) o.visible = true;
+      if (l.backdrop && night) l.backdrop.color.copy(night);
+      pm.dispose();
+    }
+    this.scene.environment = l.environment;
     this.scene.environmentIntensity = 1.0;
-    pm.dispose();
   }
 
   setShadowQuality(size: number): void {

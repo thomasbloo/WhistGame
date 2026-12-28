@@ -6,7 +6,7 @@ import type { SeatEvent, SeatView } from '../engine/view';
 import { GameAudio, type Cue } from '../audio/audio';
 import { CAST, PLAYABLE, castById } from '../scene/characters/cast';
 import type { Emote } from '../scene/characters/emotes';
-import type { Look, PlaceId } from '../net/protocol';
+import { PLACE_IDS, type Look, type PlaceId } from '../net/protocol';
 import { Director } from '../scene/director';
 import { Stage, angleDelta } from '../scene/stage';
 import type { SeatActor } from '../scene/actor';
@@ -96,9 +96,12 @@ export class Game {
   }
 
   async boot(onProgress: (f: number) => void): Promise<void> {
-    await this.stage.load(onProgress);
-    this.applySettings(this.settings);
     const dev = new URLSearchParams(location.search);
+    // Lieu imposé en développement (`?lieu=place`), sinon celui de la dernière partie.
+    const at = PLACE_IDS.find((p) => p === dev.get('lieu'));
+    if (at) this.setup = { ...this.setup, place: at };
+    await this.stage.load(this.setup.place, onProgress);
+    this.applySettings(this.settings);
     if (dev.has('essai')) {
       this.stage.start();
       await this.devStart(dev);
@@ -152,7 +155,7 @@ export class Game {
     void this.stage.showcase(null);
     this.mode = 'menu';
     this.stage.rig.mode = 'menu';
-    this.setDecor(this.setup.place, this.setup.felt);
+    void this.setDecor(this.setup.place, this.setup.felt);
     this.show(this.menu());
   }
   home(): Promise<void> {
@@ -166,15 +169,22 @@ export class Game {
   present(l: Look): void {
     void this.stage.showcase({ id: l.id, outfit: l.outfit });
   }
-  setDecor(place: PlaceId, felt: string): void {
+  /** Lieu et tapis ; le lieu se charge à la première visite. */
+  async setDecor(place: PlaceId, felt: string): Promise<void> {
     this.stage.world.setFelt(store.feltColor(felt));
-    void place;
+    try {
+      await this.stage.setPlace(place);
+    } catch (e) {
+      // Connexion perdue pendant le chargement : on reste là où l'on est.
+      console.warn('Lieu indisponible.', e);
+      this.hud.say('Ce lieu n’a pas pu être chargé.', 3);
+    }
   }
 
   private async startDemo(): Promise<void> {
     this.demo.stop();
     const seats = shuffle([...PLAYABLE]).slice(0, 4).map(dress);
-    this.setDecor(this.friends.room?.options.place ?? this.setup.place, this.friends.room?.options.felt ?? this.setup.felt);
+    await this.setDecor(this.friends.room?.options.place ?? this.setup.place, this.friends.room?.options.felt ?? this.setup.felt);
     await this.stage.setCast(seats, null);
     if (this.mode !== 'menu' && this.mode !== 'setup') return;
     const players = seats.map((s) => ({ name: castById(s.id).name, kind: 'bot' as const, level: 'intermediaire' as const }));
@@ -189,7 +199,7 @@ export class Game {
         this.setup = next;
         store.saveSetup(next);
         if (what === 'avatar') this.present({ id: next.avatar, outfit: next.outfit });
-        if (what === 'table') this.setDecor(next.place, next.felt);
+        if (what === 'table') void this.setDecor(next.place, next.felt);
       },
       emote: (e) => this.stage.previewEmote(e),
       back: () => this.backToMenu(),
@@ -239,7 +249,7 @@ export class Game {
     this.demo.stop();
     this.solo.stop();
     await this.stage.showcase(null);
-    this.setDecor(this.place, this.felt);
+    await this.setDecor(this.place, this.felt);
     await this.stage.setCast(this.cast, LOCAL, chair);
     this.stage.rig.zoomTarget = null;
     this.stage.rig.blind = false;

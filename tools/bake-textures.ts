@@ -36,14 +36,19 @@ const hex = (h: number): RGB => [(h >> 16) & 255, (h >> 8) & 255, h & 255];
 const lerp3 = (a: RGB, b: RGB, t: number): RGB => [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t)];
 const scale3 = (a: RGB, k: number): RGB => [a[0] * k, a[1] * k, a[2] * k];
 
-async function paint(name: string, size: number, f: (u: number, v: number) => RGB, q = 82) {
-  const buf = Buffer.alloc(size * size * 3);
-  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-    const c = f((x + 0.5) / size, (y + 0.5) / size);
+/** `npm run bake:textures -- cobble sky` ne refait que les textures nommées. */
+const only = process.argv.slice(2);
+const wanted = (name: string) => !only.length || only.includes(name);
+
+async function paint(name: string, size: number, f: (u: number, v: number) => RGB, q = 82, height = size) {
+  if (!wanted(name)) return;
+  const buf = Buffer.alloc(size * height * 3);
+  for (let y = 0; y < height; y++) for (let x = 0; x < size; x++) {
+    const c = f((x + 0.5) / size, (y + 0.5) / height);
     const o = (y * size + x) * 3;
     for (let k = 0; k < 3; k++) buf[o + k] = clamp(Math.round(c[k]!), 0, 255);
   }
-  const info = await sharp(buf, { raw: { width: size, height: size, channels: 3 } }).webp({ quality: q }).toFile(`${OUT}/${name}.webp`);
+  const info = await sharp(buf, { raw: { width: size, height, channels: 3 } }).webp({ quality: q }).toFile(`${OUT}/${name}.webp`);
   console.log(name, `${(info.size / 1024).toFixed(0)} Ko`);
 }
 
@@ -107,6 +112,7 @@ await paint('fabric', 512, (u, v) => {
 }, 70);
 
 const svg = async (name: string, w: number, h: number, body: string, noiseAmt = 0, q = 84) => {
+  if (!wanted(name)) return;
   const doc = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${body}</svg>`;
   let img = sharp(Buffer.from(doc)).removeAlpha();
   if (noiseAmt) {
@@ -180,3 +186,65 @@ const svg = async (name: string, w: number, h: number, body: string, noiseAmt = 
   }
   await svg('city', W, H, s, 0.04, 82);
 }
+
+// ————————————————————————————————————————————————— La place
+
+/** Pavés posés en éventails, joints creusés, arêtes polies par les pas. */
+await paint('cobble', 1024, (u, v) => {
+  const cols = 2, X = u * cols, Y = v * cols * 2, R = 0.72;
+  // Écailles : le rang le plus bas qui couvre le point l'emporte.
+  let best: { r: number; a: number; id: number } | null = null;
+  for (let j = Math.floor(Y) - 1; j <= Math.floor(Y) + 2 && !best; j++) {
+    const off = ((j % 2) + 2) % 2 ? 0.5 : 0;
+    for (const i of [Math.floor(X - off), Math.floor(X - off) + 1]) {
+      const dx = X - (i + off), dy = (j + 0.0 - Y) / 2, r = Math.hypot(dx, dy);
+      if (dy >= -0.001 && r < R && Math.abs(dx) <= 0.5) { best = { r, a: Math.atan2(dx, dy), id: ((i % cols) + cols) % cols + 7 * (((j % 4) + 4) % 4) }; break; }
+    }
+  }
+  const { r, a, id } = best ?? { r: 0.1, a: 0, id: 0 };
+  const s = 0.072, ring = Math.floor(r / s), n = Math.max(3, Math.round(((ring + 0.5) * s * Math.PI) / s / 1.15));
+  const t = ((a / Math.PI) + 0.5) * n + (ring % 2) * 0.5, k = Math.floor(t), fx = t - k, fy = r / s - ring;
+  const h1 = hash(k + id * 31, ring + id * 17, 71), h2 = hash(k + id * 13, ring + id * 41, 73);
+  const wob = (fbm(u, v, 40, 40, 75, 3) - 0.5) * 0.10;
+  const edge = Math.min(smoothstep(0.02, 0.20, fx + wob), smoothstep(0.02, 0.20, 1 - fx - wob), smoothstep(0.02, 0.18, fy + wob), smoothstep(0.02, 0.18, 1 - fy - wob));
+  const stone = lerp3(lerp3(hex(0x7f7a78), hex(0x978a7c), h1), hex(0x6b7078), h2 * 0.6);
+  const speck = 0.86 + 0.28 * fbm(u, v, 160, 160, 79, 3), bump = 1.10 - 0.26 * fy + 0.06 * (fx - 0.5);
+  return lerp3(hex(0x2b2723), scale3(stone, speck * bump * (0.80 + 0.36 * h1)), edge);
+}, 80);
+/** Enduit à la chaux, taché par les pluies. */
+await paint('stucco', 512, (u, v) => {
+  const big = fbm(u, v, 3, 3, 91, 5), fine = fbm(u, v, 60, 60, 95, 3), streak = fbm(u, v, 24, 2, 99, 4);
+  const k = 0.80 + 0.20 * big + 0.10 * (fine - 0.5) - 0.12 * smoothstep(0.55, 0.8, streak);
+  return [clamp(250 * k, 0, 255), clamp(247 * k, 0, 255), clamp(240 * k, 0, 255)];
+}, 80);
+/** Tuiles canal. */
+await paint('tile', 512, (u, v) => {
+  const n = 8, m = 8, x = u * n, row = Math.floor(v * m), y = v * m - row, i = Math.floor(x), f = x - i;
+  const id = hash(i, row, 111), round = Math.sin(f * Math.PI) ** 0.6, lip = smoothstep(0, 0.10, y) * (1 - 0.35 * smoothstep(0.72, 1, y));
+  return scale3(lerp3(hex(0x7c3f2a), hex(0xb0694a), id), (0.35 + 0.75 * round) * (0.45 + 0.6 * lip) * (0.85 + 0.3 * fbm(u, v, 50, 50, 113, 3)));
+}, 80);
+/** Ciel de la tombée du jour, panoramique : v = 0 au zénith, 1 sous l'horizon. Le couchant est à l'ouest (u = 0,75). */
+await paint('sky', 2048, (u, v) => {
+  const el = 1 - v / 0.965; // élévation, 0 à l'horizon
+  const w = 0.5 + 0.5 * Math.cos((u - 0.75) * Math.PI * 2), h = clamp(el, 0, 1);
+  const top = hex(0x1a2a5c), mid = lerp3(hex(0x3f4d86), hex(0x7a5c8e), w), low = lerp3(hex(0x7b6a92), hex(0xf0935a), w), edge = lerp3(hex(0x94788e), hex(0xffc27a), w);
+  let c = h > 0.45 ? lerp3(mid, top, smoothstep(0.45, 0.95, h)) : h > 0.16 ? lerp3(low, mid, smoothstep(0.16, 0.45, h)) : lerp3(edge, low, smoothstep(0, 0.16, h));
+  // Nuages étirés, encore éclairés par-dessous vers l'ouest
+  const cl = smoothstep(0.52, 0.72, fbm(u, v * 1.0, 6, 22, 131, 5)) * smoothstep(0.02, 0.12, h) * (1 - smoothstep(0.35, 0.7, h));
+  c = lerp3(c, lerp3(hex(0x5a5078), hex(0xffa070), w * (1 - h)), cl * 0.62);
+  // Premières étoiles
+  const gx = u * 420, gy = v * 130, s = hash(Math.floor(gx), Math.floor(gy), 141);
+  if (s > 0.991 && h > 0.34) {
+    const d = Math.hypot(gx - Math.floor(gx) - 0.5, (gy - Math.floor(gy) - 0.5) * 0.9);
+    c = lerp3(c, hex(0xfff4dc), clamp(1 - d * 4.5, 0, 1) * smoothstep(0.34, 0.6, h) * (0.4 + 0.6 * hash(Math.floor(gx), 5, 143)));
+  }
+  // Clochers et toits lointains
+  const sky = 0.030 + 0.030 * noise(u * 46, 1, 46, 8, 151) + 0.016 * (hash(Math.floor(u * 120), 3, 153) > 0.6 ? 1 : 0);
+  const tower = Math.abs(((u * 7) % 1) - 0.5) < 0.022 * (1 - smoothstep(0.05, 0.15, el)) ? 0.15 : 0;
+  if (el < Math.max(sky, tower)) {
+    c = lerp3(hex(0x2a2740), hex(0x54395a), w);
+    const wx = u * 900, wy = v * 520;
+    if (hash(Math.floor(wx), Math.floor(wy), 157) > 0.90 && wx % 1 > 0.3 && wy % 1 > 0.3) c = hex(0xf7b765);
+  }
+  return c;
+}, 82, 1024);

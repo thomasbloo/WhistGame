@@ -1,5 +1,5 @@
 /**
- * Précalcule l'éclairage du casino (direct doux + rebonds) par lancer de rayons, et le
+ * Précalcule l'éclairage d'un lieu (direct doux + rebonds) par lancer de rayons, et le
  * stocke par sommet. Le jeu l'affiche sans coût d'éclairage dynamique.
  * Le calcul est réparti sur plusieurs fils ; `FAST=1` donne un aperçu rapide.
  */
@@ -12,17 +12,27 @@ import { MeshBVH } from 'three-mesh-bvh';
 import { Rng } from '../src/engine/rng';
 import { buildRoom, buildTable, LIGHTS } from '../src/scene/world/room';
 import type { MatKey } from '../src/scene/world/geo';
+import { SQUARE_LIGHTS, buildSquare, buildStreetTable, duskSky } from '../src/scene/world/square';
 
 const FAST = !!process.env.FAST;
 const ALBEDO: Record<MatKey, [number, number, number]> = {
   walnut: [0.22, 0.095, 0.045], parquet: [0.17, 0.075, 0.035], wallpaper: [0.02, 0.07, 0.045], marble: [0.06, 0.035, 0.022],
   carpet: [0.015, 0.085, 0.055], city: [0, 0, 0], plaster: [0.75, 0.75, 0.75], brass: [0.5, 0.36, 0.16], velvet: [0.8, 0.8, 0.8],
+  cobble: [0.13, 0.12, 0.125], stucco: [0.62, 0.62, 0.62], tile: [0.20, 0.08, 0.05], sky: [0, 0, 0],
   fabric: [0.75, 0.75, 0.75], glow: [0, 0, 0], bottle: [0.5, 0.5, 0.5], mirror: [0.4, 0.4, 0.4], leaf: [1, 1, 1], lacquer: [0.8, 0.8, 0.8],
 };
-const TINTED = new Set<MatKey>(['plaster', 'velvet', 'fabric', 'bottle', 'leaf', 'lacquer', 'walnut']);
+const TINTED = new Set<MatKey>(['plaster', 'velvet', 'fabric', 'bottle', 'leaf', 'lacquer', 'walnut', 'stucco']);
+/** Ce qui éclaire ou borde la scène sans arrêter la lumière. */
+const OPEN = new Set<MatKey>(['glow', 'city', 'sky']);
+/** `LIEU=place` : la place ; sinon le casino. */
+const SCENES = {
+  casino: { room: buildRoom, table: buildTable, lights: LIGHTS, sky: null, file: 'room-light' },
+  place: { room: buildSquare, table: buildStreetTable, lights: SQUARE_LIGHTS, sky: duskSky, file: 'square-light' },
+};
+const scene = SCENES[process.env.LIEU === 'place' ? 'place' : 'casino'];
 
-const room = buildRoom();
-const table = buildTable();
+const room = scene.room();
+const table = scene.table();
 const pos: number[] = [], nor: number[] = [], alb: number[] = [], idx: number[] = [], skip: boolean[] = [];
 let roomVerts = 0;
 for (const [geo, isRoom] of [[room, true], [table, false]] as const) {
@@ -34,10 +44,10 @@ for (const [geo, isRoom] of [[room, true], [table, false]] as const) {
       nor.push(g.normal[i * 3]!, g.normal[i * 3 + 1]!, g.normal[i * 3 + 2]!);
       const t = TINTED.has(key);
       for (let k = 0; k < 3; k++) alb.push(a[k]! * (t ? g.color[i * 3 + k]! : 1));
-      skip.push(key === 'glow' || key === 'city');
+      skip.push(OPEN.has(key));
     }
     // Les verres et abat-jour lumineux ne projettent pas d'ombre.
-    if (key !== 'glow' && key !== 'city') for (const v of g.index) idx.push(base + v);
+    if (!OPEN.has(key)) for (const v of g.index) idx.push(base + v);
     if (isRoom) roomVerts = pos.length / 3;
   }
 }
@@ -52,7 +62,8 @@ const rng = new Rng(7);
 const ray = new Ray();
 
 const sampleDirect = (px: number, py: number, pz: number, nx: number, ny: number, nz: number, samples: number, out: number[]) => {
-  for (const l of LIGHTS) {
+  for (const l of scene.lights) {
+    if ((l.p[0] - px) ** 2 + (l.p[1] - py) ** 2 + (l.p[2] - pz) ** 2 > l.power * 60) continue; // apport invisible
     let r = 0;
     for (let s = 0; s < samples; s++) {
       const lx = l.p[0] + (rng.next() * 2 - 1) * l.size[0], ly = l.p[1] + (rng.next() * 2 - 1) * l.size[1], lz = l.p[2] + (rng.next() * 2 - 1) * l.size[2];
@@ -104,6 +115,10 @@ function run(from: number, to: number, bounce: number, direct: Float32Array, tot
       ray.direction.set(T.x * x + B.x * y + N.x * z, T.y * x + B.y * y + N.y * z, T.z * x + B.z * y + N.z * z);
       ray.origin.set(pos[i * 3]! + N.x * 0.006, pos[i * 3 + 1]! + N.y * 0.006, pos[i * 3 + 2]! + N.z * 0.006);
       const h = bvh.raycastFirst(ray, DoubleSide);
+      if (!h && scene.sky) {
+        const c = scene.sky(ray.direction);
+        r += c[0]; g += c[1]; b += c[2];
+      }
       if (!h || h.faceIndex == null || h.distance < 0.004) continue;
       const a = index[h.faceIndex * 3]!, c = index[h.faceIndex * 3 + 1]!, d = index[h.faceIndex * 3 + 2]!;
       r += (total[a * 3]! + total[c * 3]! + total[d * 3]!) / 3 * alb[a * 3]!;
@@ -160,6 +175,6 @@ function save(total: Float32Array): void {
   }
   mkdirSync('public/models', { recursive: true });
   const gz = gzipSync(out, { level: 9 });
-  writeFileSync('public/models/room-light.bin', gz);
-  console.log(`room-light.bin ${(gz.length / 1024).toFixed(0)} Ko pour ${roomVerts} sommets`);
+  writeFileSync(`public/models/${scene.file}.bin`, gz);
+  console.log(`${scene.file}.bin ${(gz.length / 1024).toFixed(0)} Ko pour ${roomVerts} sommets`);
 }

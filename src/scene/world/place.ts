@@ -2,6 +2,7 @@ import type { Vector3 } from 'three';
 import { COLLIDERS, ROOM, buildChair, buildRoom, buildTable, type Collider } from './room';
 import type { Geo, RGB } from './geo';
 import type { PlaceId } from '../../net/protocol';
+import { SQUARE_COLLIDERS, boundSquare, boundSquareCamera, buildSquare, buildStreetChair, buildStreetTable, solidSquare } from './square';
 
 /** Tout ce qui change d'un lieu à l'autre. La table reste à l'origine, avec les mêmes dimensions. */
 export interface Place {
@@ -28,9 +29,9 @@ export interface Place {
   /** Apport des lampes du décor aux personnages éloignés de la table. */
   ambient: number;
   background: number;
-  /** Éclat du fond (ville, ciel) lors de la capture des reflets. */
-  backdrop: number;
+  /** Éclat du fond peint (ville ou ciel), puis sa part lors de la capture des reflets. */
   tint: RGB;
+  backdrop: number;
 }
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
@@ -55,5 +56,14 @@ export const CASINO: Place = {
   },
   solid: (x, y, z) => Math.abs(x) > ROOM.x - 0.22 || (Math.abs(z) > ROOM.z - 0.22 && !(z > 0 && inDoorway(x))) || y < 0.3 || y > ROOM.h - 0.3,
   lamp: { color: 0xffd9b0, intensity: 21, y: 2.66, angle: 1.0 }, fill: { color: 0xffdcb8, intensity: 2.6 }, sky: { above: 0x6f86c8, below: 0x7a4a2a, intensity: 0.9 },
-  ambient: 0.34, background: 0x050404, backdrop: 0.18, tint: [0.46, 0.54, 0.58],
+  ambient: 0.34, background: 0x050404, tint: [0.46, 0.54, 0.58], backdrop: 0.18,
 };
+
+export const SQUARE_PLACE: Place = {
+  id: 'place', build: buildSquare, table: buildStreetTable, chair: buildStreetChair, light: 'models/square-light.bin',
+  textures: ['walnut', 'marble', 'fabric', 'cobble', 'stucco', 'tile', 'sky'], colliders: SQUARE_COLLIDERS, start: { x: 0, z: 5.2 },
+  bound: boundSquare, boundCamera: boundSquareCamera, solid: solidSquare,
+  lamp: { color: 0xffd2a4, intensity: 21, y: 2.66, angle: 1.0 }, fill: { color: 0xffd8b0, intensity: 2.6 }, sky: { above: 0x7a8fd0, below: 0x7a5238, intensity: 1.25 },
+  ambient: 0.38, background: 0x141a30, tint: [1, 1, 1], backdrop: 0.8,
+};
+export const placeById = (id: PlaceId): Place => (id === 'place' ? SQUARE_PLACE : CASINO);

@@ -11,6 +11,7 @@ import { Life } from './life';
 import { Post } from './post';
 import { Chip, ChipRack, Counter, TrumpMarker, dealerButton, glowTexture } from './props';
 import { Tweens, ease } from './tween';
+import type { PlaceId } from '../net/protocol';
 import type { Place } from './world/place';
 import { TABLE, World, placeAtSeat, spread } from './world/world';
 
@@ -97,8 +98,9 @@ export class Stage {
     this.dealerChip = dealerButton();
   }
 
-  async load(onProgress: (f: number) => void): Promise<void> {
-    this.world = await World.load((n) => onProgress(Math.min(0.75, n / 10)));
+  async load(place: PlaceId, onProgress: (f: number) => void): Promise<void> {
+    this.world = await World.load(place, (f) => onProgress(0.75 * f));
+    this.rig.place = this.world.place;
     const scene = this.world.scene;
     scene.add(this.cardRoot, this.turnGlow, this.dealerChip, this.medallion.root, this.rig.camera);
     const atlas = await loadAtlas(Math.min(16, this.renderer.capabilities.getMaxAnisotropy()));
@@ -111,6 +113,21 @@ export class Stage {
     this.resize();
     this.world.captureEnvironment(this.renderer);
     onProgress(0.9);
+  }
+
+  private wantedPlace: PlaceId | null = null;
+  /** Change de lieu. Les personnages déjà assis gardent leur place ; les sièges et la table sont remplacés. */
+  async setPlace(id: PlaceId): Promise<void> {
+    this.wantedPlace = id;
+    await this.world.prepare(id);
+    if (this.wantedPlace !== id || this.world.place.id === id) return;
+    this.world.show(id);
+    this.rig.place = this.world.place;
+    this.world.captureEnvironment(this.renderer);
+    this.world.setSeats(this.actors.length || 4, this.local !== null, this.local?.angle ?? 0);
+    for (const a of this.actors) placeAtSeat(this.world.chairs[a.seat]!.root, a.angle, a.radius + CHAIR_BACK);
+    this.world.lightShowcase(this.rig.mode === 'showcase');
+    this.populate();
   }
 
   // ————————————————————————————————————————————— Distribution des rôles

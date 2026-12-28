@@ -7,7 +7,7 @@ import type { MatKey } from './geo';
 
 const TEXTURED: Partial<Record<MatKey, string>> = {
   walnut: 'walnut', parquet: 'parquet', wallpaper: 'wallpaper', marble: 'marble', carpet: 'carpet', city: 'city',
-  velvet: 'fabric', fabric: 'fabric',
+  velvet: 'fabric', fabric: 'fabric', cobble: 'cobble', stucco: 'stucco', tile: 'tile', sky: 'sky',
 };
 const PARAMS: Record<MatKey, { rough: number; metal?: number; env?: number }> = {
   walnut: { rough: 0.36, env: 0.8 }, parquet: { rough: 0.30, env: 0.6 }, wallpaper: { rough: 0.62, env: 0.5 }, marble: { rough: 0.24, env: 0.25 },
@@ -15,18 +15,18 @@ const PARAMS: Record<MatKey, { rough: number; metal?: number; env?: number }> = 
   plaster: { rough: 0.8, env: 0.3 }, brass: { rough: 0.27, metal: 0.85, env: 1.9 },
   velvet: { rough: 0.95, env: 0.4 }, fabric: { rough: 1, env: 0.1 }, glow: { rough: 1 }, bottle: { rough: 0.08, env: 1.6 },
   mirror: { rough: 0.06, metal: 1, env: 1 }, leaf: { rough: 0.5, env: 0.6 }, lacquer: { rough: 0.22, env: 1 },
+  cobble: { rough: 0.46, env: 0.55 }, stucco: { rough: 0.95, env: 0.1 }, tile: { rough: 0.8, env: 0.2 }, sky: { rough: 1 },
 };
 
 /** Étalonnage du décor : verts et rouges profonds, la table reste le point le plus clair. */
-const GRADE: Partial<Record<MatKey, number>> = { carpet: 0.58, velvet: 0.74, wallpaper: 0.74, parquet: 0.9 };
+const GRADE: Partial<Record<MatKey, number>> = { carpet: 0.58, velvet: 0.74, wallpaper: 0.74, parquet: 0.9, stucco: 0.50, cobble: 0.72, tile: 0.8 };
 
 export type TextureSet = Partial<Record<string, Texture>>;
 
-export async function loadTextures(onProgress?: () => void): Promise<TextureSet> {
+/** Charge les textures nommées qui manquent encore à `out`. */
+export async function loadTextures(names: readonly string[], out: TextureSet, onProgress?: () => void): Promise<TextureSet> {
   const loader = new TextureLoader();
-  const names = [...new Set(Object.values(TEXTURED))];
-  const out: TextureSet = {};
-  await Promise.all(names.map(async (n) => {
+  await Promise.all(names.filter((n) => !out[n]).map(async (n) => {
     const t = await loader.loadAsync(asset(`textures/${n}.webp`));
     t.colorSpace = SRGBColorSpace;
     t.wrapS = t.wrapT = RepeatWrapping;
