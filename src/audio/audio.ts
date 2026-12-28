@@ -1,4 +1,5 @@
 import type { SoundCue } from '../scene/director';
+import { Music, type Track } from './music';
 
 export type Cue = SoundCue | 'chair' | 'step' | 'clap' | 'ui' | 'yourTurn' | 'error' | 'laugh';
 
@@ -11,8 +12,8 @@ export interface Volumes {
 }
 
 /**
- * Tous les sons sont synthétisés sur place (aucun fichier, aucune licence tierce) :
- * bruits de cartes et de meubles, rumeur du salon et trio de jazz génératif.
+ * Bruits de cartes et de meubles, voix et rumeur du salon sont synthétisés sur place.
+ * La musique vient de deux fichiers (voir `Music`).
  */
 export class GameAudio {
   private ctx: AudioContext | null = null;
@@ -23,15 +24,17 @@ export class GameAudio {
   private musicBus!: GainNode;
   private noise!: AudioBuffer;
   private timer: ReturnType<typeof setInterval> | null = null;
-  private beat = 0;
-  private nextBeat = 0;
+  private music: Music | null = null;
+  private track: Track | null = null;
   private vol: Volumes = { effects: 0.8, voices: 0.7, ambience: 0.5, music: 0.4, muted: false };
   private nextTalk = 0;
 
   /** À appeler lors d'un geste de l'utilisateur : les navigateurs l'exigent. */
   unlock(): void {
     if (this.ctx) {
-      if (this.ctx.state === 'suspended' && !document.hidden) void this.ctx.resume();
+      if (document.hidden) return;
+      if (this.ctx.state !== 'running') void this.ctx.resume();
+      this.music?.unlock();
       return;
     }
     const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
@@ -53,14 +56,23 @@ export class GameAudio {
     this.noise = ctx.createBuffer(1, len, ctx.sampleRate);
     const d = this.noise.getChannelData(0);
     for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    this.music = new Music(ctx, this.musicBus);
     this.apply();
     this.room();
-    this.nextBeat = ctx.currentTime + 0.4;
+    if (this.track) this.music.select(this.track);
+    this.music.unlock();
     this.timer = setInterval(() => this.schedule(), 90);
     document.addEventListener('visibilitychange', () => {
+      this.apply();
       if (document.hidden) void ctx.suspend();
       else void ctx.resume();
     });
+  }
+
+  /** Morceau du moment, même demandé avant le premier geste. */
+  setTrack(t: Track): void {
+    this.track = t;
+    this.music?.select(t);
   }
 
   configure(v: Volumes): void {
@@ -73,6 +85,7 @@ export class GameAudio {
     this.master.gain.setTargetAtTime(this.vol.muted ? 0 : 1, t, 0.05);
     this.fx.gain.setTargetAtTime(this.vol.effects, t, 0.05);
     this.musicBus.gain.setTargetAtTime(this.vol.music * 0.8, t, 0.2);
+    this.music?.setActive(!this.vol.muted && this.vol.music > 0 && !document.hidden);
     this.voiceBus.gain.setTargetAtTime(this.vol.voices, t, 0.05);
     this.roomBus.gain.setTargetAtTime(this.vol.ambience, t, 0.2);
   }
@@ -280,43 +293,5 @@ export class GameAudio {
     const c = this.ctx!;
     if (c.state !== 'running') return;
     if (this.nextTalk < c.currentTime) this.ambience(c.currentTime + 0.05);
-    if (this.nextBeat < c.currentTime) this.nextBeat = c.currentTime + 0.05;
-    while (this.nextBeat < c.currentTime + 0.5) {
-      this.playBeat(this.beat++, this.nextBeat);
-      this.nextBeat += 60 / 88;
-    }
-  }
-
-  private playBeat(n: number, t: number): void {
-    const bus = this.musicBus;
-    // Grille de 8 mesures : Fa majeur, couleurs de septième et neuvième.
-    const GRID: [number, number[]][] = [
-      [41, [57, 60, 64, 67]], [38, [57, 60, 65, 69]], [43, [58, 62, 65, 69]], [36, [58, 62, 64, 69]],
-      [45, [60, 64, 67, 71]], [38, [57, 60, 66, 71]], [43, [58, 62, 65, 69]], [36, [58, 63, 64, 68]],
-    ];
-    const bar = Math.floor(n / 4) % GRID.length, b = n % 4;
-    const [root, chord] = GRID[bar]!;
-    const hz = (m: number) => 440 * 2 ** ((m - 69) / 12);
-    const next = GRID[(bar + 1) % GRID.length]![0];
-    // Contrebasse
-    const walk = [root, root + 7, root + (Math.random() < 0.5 ? 4 : 9), next + (Math.random() < 0.5 ? 1 : -1)][b]!;
-    this.tone(t, hz(walk), 0.62, 0.26, { type: 'triangle', cut: 420, attack: 0.012, bus });
-    // Balais
-    this.hiss(t, 0.30, 5200, 0.5, b % 2 ? 0.050 : 0.028, { attack: 0.06, bus });
-    if (b % 2) this.hiss(t + 0.45, 0.10, 6500, 0.7, 0.028, { bus });
-    // Piano électrique, posé en syncopes
-    const comp = b === 0 ? 0 : b === 2 && Math.random() < 0.6 ? 0.45 : -1;
-    if (comp >= 0) for (const m of chord) this.keys(t + comp + Math.random() * 0.015, hz(m), b === 0 ? 1.9 : 0.8, 0.034);
-    // Phrases clairsemées
-    if (Math.floor(n / 8) % 2 === 1 && Math.random() < 0.42) {
-      const scale = [0, 2, 4, 5, 7, 9, 11];
-      const m = 72 + (Math.random() < 0.65 ? chord[Math.floor(Math.random() * 4)]! % 12 : scale[Math.floor(Math.random() * 7)]! + 5);
-      this.keys(t + (Math.random() < 0.5 ? 0 : 0.45), hz(m), 1.1, 0.045);
-    }
-  }
-  private keys(t: number, f: number, dur: number, g: number): void {
-    this.tone(t, f, dur, g, { attack: 0.008, bus: this.musicBus });
-    this.tone(t, f * 2, dur * 0.5, g * 0.35, { attack: 0.004, bus: this.musicBus });
-    this.tone(t, f * 4.01, 0.12, g * 0.22, { attack: 0.002, bus: this.musicBus });
   }
 }

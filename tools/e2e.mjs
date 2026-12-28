@@ -43,6 +43,12 @@ async function ready(page) {
   await page.evaluate(() => { window.__whist.stage.timeScale = 6; });
   await sharpness(page, 0.2);
 }
+/** Attend que le morceau voulu soit seul à jouer. */
+const plays = (page, track) => page.waitForFunction((t) => {
+  const d = window.__whist.audio.music?.decks;
+  return !!d && Object.keys(d).every((k) => d[k].el.paused === (k !== t)) && d[t].el.currentTime > 0;
+}, track, { timeout: 15000 }).then(() => true, () => false);
+
 /** Sans carte graphique, l'essai tourne en basse définition et ne repasse en pleine résolution que pour les captures. */
 const sharpness = (page, ratio) => page.evaluate((r) => { const s = window.__whist.stage; s.auto = false; s.ratio = r; s.resize(); }, ratio);
 async function shot(page, name) {
@@ -197,12 +203,14 @@ async function desktop() {
     await p.keyboard.up('KeyW');
   }
   const near = await p.evaluate(() => ({ can: window.__whist.stage.canSit, at: window.__whist.stage.local.char.root.position.toArray() }));
+  check(await plays(p, 'menu'), 'musique du menu, encore pendant la marche');
   check(near.can && Math.hypot(near.at[0] - start[0], near.at[2] - start[2]) > 0.4, 'marche jusqu’à la chaise libre');
   await p.keyboard.press('e');
   await p.waitForTimeout(2600);
   await shot(p, '04-assise');
   await p.waitForFunction(() => window.__whist.mode === 'table', null, { timeout: 60_000 });
   check(true, 'assise puis distribution');
+  check(await plays(p, 'partie'), 'thème de la partie une fois assis');
   await p.evaluate(() => { window.__whist.stage.timeScale = 6; });
 
   let seen = await play(p, async (d) => d.view && d.view.size === 2 && d.view.phase === 'playing' && d.settled && d.view.active === 0 && d.view.trick.length > 0 && d.view.dealIndex === 1);

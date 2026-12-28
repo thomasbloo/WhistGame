@@ -47,7 +47,7 @@ Les chemins sont relatifs : `dist/` fonctionne tel quel à la racine d'un domain
 - **Tenir ses cartes** : au centre à deux mains par défaut, `T` pour les baisser à gauche et observer la table, `F` pour les lever près des yeux.
 - **Clavier** : `C` recentrer, `G` émotes, `J` carnet, flèches et `Entrée` pour choisir et valider une carte ou un jeton, `Échap` menu.
 
-Les réglages offrent quatre volumes séparés (table, voix, ambiance, jazz) et trois qualités d'image : basse, moyenne et haute, avec ombres et halo des lampes débrayables.
+Les réglages offrent quatre volumes séparés (table, voix, ambiance, musique) et trois qualités d'image : basse, moyenne et haute, avec ombres et halo des lampes débrayables.
 
 Les règles complètes sont dans le jeu, au menu. La partie est enregistrée dans le navigateur après chaque action.
 
@@ -85,7 +85,8 @@ Le moteur valide chaque action, la partie est enregistrée, puis la scène l'ani
 
 - **Cartes** : planche fournie par le propriétaire du dépôt (`assets/reference/cartes.png`), découpée et nettoyée par `npm run bake:cards`.
 - **Personnages et casino** : modèles 3D originaux, créés par le code de ce dépôt d'après les planches de référence du propriétaire. Ces planches ne servent pas de texture et ne sont pas affichées dans le jeu.
-- **Textures et sons** : créés par le code ; le jazz est joué en direct par un petit générateur, sans enregistrement.
+- **Textures et bruitages** : créés par le code.
+- **Musiques** : « Welcome to the Casino » (menu) et « Whist Game Theme » (partie), créées avec Suno et fournies par le propriétaire du dépôt (`public/music`).
 
 - Polices [Jost*](https://fontsource.org/fonts/jost) et [Limelight](https://fontsource.org/fonts/limelight), sous SIL Open Font License 1.1
 - [Three.js](https://threejs.org), sous licence MIT

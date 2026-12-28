@@ -183,7 +183,7 @@ export function settingsDialog(s: Settings, on: (s: Settings) => void, extra: { 
     ([['auto', 'Automatique'], ['basse', 'Basse'], ['moyenne', 'Moyenne'], ['haute', 'Haute']] as const).map(([v, n]) => h('option', { value: v, selected: v === cur.quality }, n)));
   openDialog('Réglages', [
     h('h3', null, 'Son'),
-    slider('Cartes, jetons et chaises', 'effects'), slider('Voix et gestes', 'voices'), slider('Ambiance de la salle', 'ambience'), slider('Musique de jazz', 'music'),
+    slider('Cartes, jetons et chaises', 'effects'), slider('Voix et gestes', 'voices'), slider('Ambiance de la salle', 'ambience'), slider('Musique', 'music'),
     toggle('Mode silencieux', 'Coupe tout le son', 'muted'),
     h('h3', null, 'Jeu'),
     toggle('Vitesse rapide', 'Distribution et plis accélérés', 'fast'),

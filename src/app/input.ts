@@ -123,7 +123,8 @@ export function bindInput(g: Game): void {
   c.addEventListener('pointerup', (e) => end(e, false));
   c.addEventListener('pointercancel', (e) => end(e, true));
   c.addEventListener('contextmenu', (e) => e.preventDefault());
-  window.addEventListener('pointerdown', () => g.audio.unlock(), { capture: true });
+  // Au doigt, le navigateur n'autorise le son qu'au relâchement.
+  for (const type of ['pointerdown', 'pointerup', 'click'] as const) window.addEventListener(type, () => g.audio.unlock(), { capture: true });
   window.addEventListener('resize', () => stage.resize());
   screen.orientation?.addEventListener?.('change', () => setTimeout(() => stage.resize(), 120));
 

@@ -5,7 +5,7 @@ import { defineConfig } from 'vitest/config';
 /** Empreinte des ressources : elle change dès qu'un modèle ou une texture change. */
 function assetsHash(): string {
   const h = createHash('sha256');
-  for (const dir of ['public/models', 'public/textures']) {
+  for (const dir of ['public/models', 'public/textures', 'public/music']) {
     for (const f of readdirSync(dir).sort()) h.update(f).update(readFileSync(`${dir}/${f}`));
   }
   return h.digest('hex').slice(0, 10);

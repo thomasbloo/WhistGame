@@ -101,6 +101,7 @@ export class Game {
 
   async showMenu(): Promise<void> {
     this.mode = 'menu';
+    this.audio.setTrack('menu');
     this.match.stop();
     this.view = null;
     this.zoomSeat = null;
@@ -236,6 +237,7 @@ export class Game {
   }
   private async begin(opts: Partial<MatchOptions> = {}, config = this.matchConfig()): Promise<void> {
     this.mode = 'table';
+    this.audio.setTrack('partie');
     this.hud.mode('table');
     this.hud.setRevealed(false);
     this.stage.rig.recenter();
@@ -253,6 +255,7 @@ export class Game {
       await this.install();
       this.stage.seatLocal();
       this.mode = 'table';
+      this.audio.setTrack('partie');
       this.hud.mode('table');
       this.hud.setRevealed(true);
       this.match.resume(saved.state);
