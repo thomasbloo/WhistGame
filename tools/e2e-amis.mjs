@@ -2,6 +2,7 @@
 // Vérifie le salon, l'arrivée, la carte au front sur le fil, les gestes, la recharge, la coupure et le départ de l'hôte.
 // Usage : npm run build && npm run e2e:amis   (E2E_OUT=dossier pour garder des captures)
 //         E2E_SERVEUR=cloudflare npm run e2e:amis   (même parcours sur la version Cloudflare, exécutée ici par Wrangler)
+//         E2E_URL=https://… npm run e2e:amis        (serveur déjà en ligne)
 import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -9,10 +10,10 @@ const require = createRequire(import.meta.url);
 let pw;
 try { pw = require('playwright'); } catch { pw = createRequire('/opt/node22/lib/node_modules/')('playwright'); }
 
-const PORT = Number(process.env.E2E_PORT ?? 4180), base = `http://localhost:${PORT}/`, OUT = process.env.E2E_OUT;
+const PORT = Number(process.env.E2E_PORT ?? 4180), base = process.env.E2E_URL ? `${process.env.E2E_URL.replace(/\/$/, '')}/` : `http://localhost:${PORT}/`, OUT = process.env.E2E_OUT;
 if (OUT) mkdirSync(OUT, { recursive: true });
 const env = { ...process.env, PORT: String(PORT), SITE: 'dist', WRANGLER_SEND_METRICS: 'false', CI: '1' };
-const server = process.env.E2E_SERVEUR === 'cloudflare'
+const server = process.env.E2E_URL ? null : process.env.E2E_SERVEUR === 'cloudflare'
   ? spawn(process.execPath, ['node_modules/wrangler/bin/wrangler.js', 'dev', '--port', String(PORT)], { stdio: 'ignore', env })
   : spawn(process.execPath, ['dist-serveur/serveur.mjs'], { stdio: 'ignore', env });
 for (let i = 0; ; i++) {
@@ -20,7 +21,7 @@ for (let i = 0; ; i++) {
   if (i > 160) throw new Error('Le serveur ne répond pas : lancer « npm run build » d’abord.');
   await new Promise((r) => setTimeout(r, 250));
 }
-const browser = await pw.chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const browser = await pw.chromium.launch({ ...(process.env.E2E_URL && process.env.HTTPS_PROXY ? { proxy: { server: process.env.HTTPS_PROXY } } : {}), args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 const problems = [];
 const check = (ok, text) => {
   console.log(`${ok ? '  ✓' : '  ✗'} ${text}`);
@@ -115,12 +116,17 @@ try {
   await hit(b, /S’asseoir|Rejoindre ma chaise/);
   for (const p of [a, b]) await p.waitForFunction(() => window.__whist.mode === 'table' && window.__whist.view?.phase === 'bidding' && window.__whist.match.settled);
   const views = [a, b].map((p) => p.wire.find((m) => m.t === 'partie').view);
-  /** Vrai si cette carte figure quelque part dans un message, à n'importe quelle profondeur. */
-  const holds = (x, card) => (typeof x === 'object' && x !== null ? Object.values(x).some((y) => holds(y, card)) : x === card);
+  // Une carte voyage sous forme de numéro (0 à 51) : ces compteurs publics peuvent avoir la même valeur par hasard.
+  const COUNTERS = new Set(['seat', 'you', 'players', 'maxHand', 'outfit', 'revision', 'sequence', 'dealIndex', 'index', 'size', 'dealer', 'firstBidder', 'leader', 'active',
+    'counts', 'stockCount', 'trump', 'suit', 'bids', 'won', 'scores', 'min', 'max', 'forbidden', 'value', 'x', 'z', 'yaw', 'pitch', 'v']);
+  /** Champs, hors compteurs, où cette carte figure dans un message, à n'importe quelle profondeur. */
+  const holds = (x, card, key = '') => (typeof x === 'object' && x !== null
+    ? Object.entries(x).flatMap(([k, y]) => holds(y, card, /^\d+$/.test(k) ? key : k)) : x === card && !COUNTERS.has(key) ? [key] : []);
   for (const [i, v] of views.entries()) {
     const card = views[1 - i].hands[v.seat]?.[0], wire = [a, b][i].wire;
     check(v.hands[v.seat] === null && !!card, `joueur ${i + 1} : main personnelle masquée, connue de l’autre`);
-    check(holds(views[1 - i], card) && !wire.some((m) => holds(m, card)), `joueur ${i + 1} : sa carte n’apparaît dans aucun des ${wire.length} messages reçus`);
+    const leaks = wire.flatMap((m) => holds(m, card));
+    check(holds(views[1 - i], card).includes('hands') && !leaks.length, `joueur ${i + 1} : sa carte n’apparaît dans aucun des ${wire.length} messages reçus ${leaks.join(' ')}`);
     check(typeof v.stockCount === 'number' && !['stock', 'seed', 'deck', 'state'].some((k) => k in v), `joueur ${i + 1} : ni talon ni graine dans la vue`);
   }
   await a.evaluate(() => { window.__whist.stage.timeScale = 1; window.__whist.emote('danser'); });
@@ -139,6 +145,9 @@ try {
   check(true, 'recharge en pleine donne : retour au même siège');
   await play([a, b], async () => (await state(a)).final && (await state(b)).final, 'classement');
   const totals = await Promise.all([a, b].map((p) => p.evaluate(() => { const g = window.__whist, n = g.view.players.length, me = g.friends.room.you; return Array.from({ length: n }, (_, s) => g.view.scores[(s - me + n) % n]); })));
+  // Cumul recalculé d'après les annonces et les plis de chaque donne.
+  const sums = await a.evaluate(() => { const v = window.__whist.view; return v.scores.every((t, s) => t === v.history.reduce((n, d) => { const A = d.bids[s], R = d.won[s]; return n + (A === R ? 5 * Math.max(1, A) : -5 * Math.abs(R - A)); }, 0)); });
+  check(sums, 'cumuls conformes au barème');
   check(totals[0].length === 4 && JSON.stringify(totals[0]) === JSON.stringify(totals[1]), `mêmes scores chez les deux joueurs ${JSON.stringify(totals[0])}`);
   await shot(b, 'amis-5-classement');
   await hit(a, 'Revanche');
@@ -162,7 +171,7 @@ try {
   problems.push(e.message.slice(0, 600));
 }
 await browser.close();
-server.kill();
+server?.kill();
 if (problems.length) {
   console.log(`\n${problems.length} problème(s) :`);
   for (const p of problems) console.log(`  - ${p}`);
