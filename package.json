@@ -18,7 +18,8 @@
     "bake:light": "tsx tools/bake-light.ts && LIEU=place tsx tools/bake-light.ts",
     "serveur": "tsx server/index.ts",
     "build:serveur": "vite build -c vite.server.config.ts",
-    "e2e": "node tools/e2e.mjs"
+    "e2e": "node tools/e2e.mjs",
+    "e2e:amis": "npm run build:serveur && node tools/e2e-amis.mjs"
   },
   "dependencies": {
     "@fontsource/jost": "^6.0.0",

@@ -397,7 +397,7 @@ export function buildSquare(): Geo {
   cafe(g);
   // Rue du nord : maisons fuyantes de chaque côté, puis une façade au loin
   g.at(LANE.x1 + 0.55, 0, N - 3.6, () => house(g, 7.2, { wall: C.ochre, shutter: C.green, base: C.stoneDark, h: 5.4, cols: 3, ground: 'door', seed: 11 }), -Math.PI / 2);
-  g.at(CAFE.x1, 0, N - 3.4, () => { g.quad('stucco', [-3.4, 0, 0], [6.8, 0, 0], [0, 5.3, 0], C.cream, 0.4, 0.45); opening(g, 0.4, 3.35, 0.7, 1.28, C.teal, { lit: 2 }); }, Math.PI / 2);
+  g.at(CAFE.x1 - 0.02, 0, N - 3.4, () => { g.quad('stucco', [-3.4, 0, 0], [6.8, 0, 0], [0, 5.3, 0], C.cream, 0.4, 0.45); opening(g, 0.4, 3.35, 0.7, 1.28, C.teal, { lit: 2 }); }, Math.PI / 2);
   g.at(5.2, 0, N - 9.2, () => house(g, 7.5, { wall: C.rose, shutter: C.white, base: C.stoneDark, h: 4.8, cols: 3, ground: 'door', seed: 23, top: 1 }));
   // Ouest : deux maisons
   g.at(-X, 0, -2.55, () => house(g, 6.7, { wall: C.rose, shutter: C.green, base: C.stoneDark, h: 5.5, cols: 3, ground: 'door', seed: 3 }), Math.PI / 2);
@@ -407,14 +407,14 @@ export function buildSquare(): Geo {
   // Est : maison du fleuriste, puis la rue latérale
   g.at(X, 0, (N + SIDE.z0) / 2 + 0.35, () => house(g, SIDE.z0 - N - 0.7, { wall: C.white, shutter: C.teal, base: C.stoneDark, h: 5.6, cols: 4, ground: 'none', seed: 19 }), -Math.PI / 2);
   g.at(X, 0, -3.6, () => opening(g, 0, 1.12, 0.8, 1.3, C.teal, { lit: 2, flowers: true }), -Math.PI / 2);
-  g.at(X + 3.4, 0, SIDE.z0 + 0.1, () => house(g, 6.8, { wall: C.sand, shutter: C.green, base: C.stoneDark, h: 6.4, cols: 3, ground: 'door', seed: 31 }));
+  g.at(X + 3.52, 0, SIDE.z0 + 0.1, () => house(g, 6.8, { wall: C.sand, shutter: C.green, base: C.stoneDark, h: 6.4, cols: 3, ground: 'door', seed: 31 }));
   g.at(X + 6.8, 0, 5.7, () => house(g, 6, { wall: C.ochre, shutter: C.wine, base: C.stoneDark, h: 5.8, cols: 2, ground: 'door', seed: 37, top: 1 }), -Math.PI / 2);
   g.at(X + 3.4, 0, SIDE.z1 + 0.5, () => house(g, 6.8, { wall: C.blue, shutter: C.white, base: C.stoneDark, h: 6.2, cols: 3, ground: 'door', seed: 41 }), Math.PI);
   // Sud : deux maisons de part et d'autre de la ruelle, dans le dos du joueur
   const sw = X - 1.3;
   for (const [s, seed, wall, shut] of [[-1, 43, C.ochre, C.teal], [1, 47, C.rose, C.green]] as const) {
     g.at(s * (1.3 + sw / 2), 0, S, () => house(g, sw, { wall, shutter: shut, base: C.stoneDark, h: 6.6, cols: 3, ground: 'door', seed }), Math.PI);
-    g.at(s * 1.3, 0, S + 2.2, () => g.quad('stucco', [-2.2, 0, 0], [4.4, 0, 0], [0, 6.6, 0], wall, 0.4, 0.4), -s * Math.PI / 2);
+    g.at(s * 1.32, 0, S + 2.2, () => g.quad('stucco', [-2.2, 0, 0], [4.4, 0, 0], [0, 6.6, 0], wall, 0.4, 0.4), -s * Math.PI / 2);
   }
   g.at(0, 0, S + 4.4, () => house(g, 3, { wall: C.sand, shutter: C.wine, base: C.stoneDark, h: 5.6, cols: 1, ground: 'door', seed: 53, top: 1 }), Math.PI);
 

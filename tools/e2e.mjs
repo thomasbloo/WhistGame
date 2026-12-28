@@ -1,5 +1,6 @@
 // Partie réelle pilotée dans un navigateur : menu, marche, assise, jeu, recharge en plein pli, scores, revanche.
 // Usage : npm run e2e            (lance son propre serveur sur le build de dist/)
+//         E2E_LIEU=place npm run e2e
 //         E2E_URL=http://… npm run e2e
 import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
@@ -8,7 +9,9 @@ const require = createRequire(import.meta.url);
 let pw;
 try { pw = require('playwright'); } catch { pw = createRequire('/opt/node22/lib/node_modules/')('playwright'); }
 
-const PORT = 4179;
+const PORT = Number(process.env.E2E_PORT ?? 4179);
+// E2E_LIEU=place : même parcours sur la place.
+const LIEU = process.env.E2E_LIEU ?? 'casino';
 const OUT = process.env.E2E_OUT ?? 'e2e-captures';
 mkdirSync(OUT, { recursive: true });
 let server = null;
@@ -34,7 +37,7 @@ async function open(options, path = '') {
   const page = await ctx.newPage();
   page.on('console', (m) => { if (m.type() === 'error' || (m.type() === 'warning' && !/GPU stall|swiftshader/i.test(m.text()))) problems.push(`console : ${m.text().slice(0, 300)}`); });
   page.on('pageerror', (e) => problems.push(`exception : ${e.message}`));
-  await page.goto(base + path);
+  await page.goto(`${base}${path}${path.includes('?') ? '&' : '?'}lieu=${LIEU}`);
   await ready(page);
   return page;
 }

@@ -1,8 +1,8 @@
 # Whist Game
 
-Un jeu de cartes social en 3D, à jouer dans un navigateur sur ordinateur ou téléphone. Tu passes les portes d'un grand casino Art déco, tu t'assois avec Bruno, Victoria, Marcel, Roxie ou Tony et tu essaies de réaliser **exactement** le nombre de plis que tu as annoncé.
+Un jeu de cartes social en 3D, à jouer dans un navigateur sur ordinateur ou téléphone. Tu choisis un lieu, le grand casino Art déco ou la place d'un village à la tombée du jour, tu t'assois avec Bruno, Victoria, Marcel, Roxie ou Tony et tu essaies de réaliser **exactement** le nombre de plis que tu as annoncé.
 
-Cette version contient l'étape 1 du projet : une partie solo complète contre des bots. Elle ne demande ni serveur de jeu, ni compte, ni clé.
+Seul contre des bots, il ne demande ni serveur, ni compte, ni clé. Entre amis, il s'appuie sur un petit serveur à lancer chez soi ou en ligne.
 
 ## Lancer le jeu
 
@@ -15,16 +15,29 @@ npm run dev      # puis ouvrir http://localhost:5173
 
 **Sur un téléphone**, relié au même réseau Wi-Fi que l'ordinateur : `npm run dev` affiche une adresse « Network » (par exemple `http://192.168.1.20:5173`). Ouvre-la dans Chrome. Tiens le téléphone couché pour une meilleure vue ; le mode debout fonctionne aussi.
 
+## Jouer entre amis
+
+```bash
+npm run build && npm run serveur
+```
+
+Chacun ouvre l'adresse « Sur le même réseau » affichée dans le terminal, puis **Jouer entre amis**. L'hôte crée une table, partage le code ou le lien, choisit les règles et le lieu ; des bots occupent les chaises libres. Une coupure ou une page rechargée ramène au même siège.
+
+Pour jouer à distance, ou depuis le site GitHub Pages, le serveur doit être en ligne : voir [docs/SERVEUR.md](docs/SERVEUR.md).
+
 ## Commandes
 
 | Commande | Effet |
 | --- | --- |
 | `npm run dev` | Serveur de développement, accessible sur le réseau local |
-| `npm test` | Tests automatiques du moteur, des bots et de la confidentialité |
+| `npm test` | Tests automatiques du moteur, des bots, du serveur et de la confidentialité |
 | `npm run typecheck` | Vérification des types |
 | `npm run build` | Compilation du site statique dans `dist/` |
 | `npm run preview` | Aperçu de la compilation sur le port 4173 |
-| `npm run e2e` | Partie complète pilotée dans Chromium, à lancer après `npm run build` ; demande [Playwright](https://playwright.dev) |
+| `npm run serveur` | Serveur des parties entre amis, qui sert aussi `dist/`, sur le port 8787 |
+| `npm run build:serveur` | Compilation du serveur en un seul fichier, `dist-serveur/serveur.mjs` |
+| `npm run e2e` | Partie solo pilotée dans Chromium, à lancer après `npm run build` ; `E2E_LIEU=place` pour la jouer sur la place ; demande [Playwright](https://playwright.dev) |
+| `npm run e2e:amis` | Partie entre deux navigateurs sur le serveur compilé, après `npm run build` |
 | `npm run bake` | Régénère textures, personnages et éclairage précalculé (plusieurs minutes, inutile pour jouer) |
 
 ## Publier sur GitHub Pages
@@ -60,7 +73,7 @@ Ces adresses installent directement à table, sans passer par le menu :
 - `?essai=enchere` : paquet épuisé, enchère à 13 cartes
 - `?essai=7` : donne de 7 cartes
 
-Options à ajouter : `&joueurs=5`, `&donneur=0..5`, `&graine=42`, `&niveau=difficile`, `&avatar=bruno`, `&tenue=0..3`.
+Options à ajouter : `&joueurs=5`, `&donneur=0..5`, `&graine=42`, `&niveau=difficile`, `&avatar=bruno`, `&tenue=0..4`, `&lieu=place`.
 
 ## Organisation du code
 
@@ -69,13 +82,15 @@ Options à ajouter : `&joueurs=5`, `&donneur=0..5`, `&graine=42`, `&niveau=diffi
 | `src/engine` | Règles pures et état de la partie, sans aucune dépendance à l'affichage |
 | `src/engine/view.ts` | Seule fonction qui décide de ce qu'un siège a le droit de voir |
 | `src/bots` | Stratégies ; elles ne reçoivent que la vue de leur siège et tournent dans un Web Worker |
-| `src/scene/world` | Géométrie du casino, matériaux et lumières |
+| `src/scene/world` | Géométrie du casino (`room.ts`) et de la place (`square.ts`), matériaux et lumières |
 | `src/scene/characters` | Distribution, squelette commun, animations, gestes et expressions |
 | `src/scene/cards` | Atlas des 52 cartes et rendu instancié |
 | `src/scene/props.ts` | Jetons d'annonce, compteurs mécaniques, marques du donneur et de l'atout |
-| `src/scene/life.ts` | Barman, couple au bar et partie voisine |
+| `src/scene/life.ts` | Figurants : barman et clients du casino, serveur, terrasse et passants de la place |
 | `src/scene/camera.ts`, `director.ts`, `post.ts` | Caméra, mise en scène des événements, halo |
-| `src/app` | Contrôleur de partie, commandes, sauvegarde |
+| `src/app` | Contrôleurs de partie (`match.ts` en solo, `online.ts` et `friends.ts` entre amis), commandes, sauvegarde |
+| `src/net` | Messages échangés avec le serveur, connexion et reprise après coupure |
+| `server` | Serveur des parties entre amis : salons, sièges, bots remplaçants |
 | `src/ui`, `src/audio` | Interface HTML et sons |
 | `tools` | Fabrication hors ligne des modèles, textures et éclairage ; essai dans le navigateur |
 
@@ -84,7 +99,7 @@ Le moteur valide chaque action, la partie est enregistrée, puis la scène l'ani
 ## Ressources et licences
 
 - **Cartes** : planche fournie par le propriétaire du dépôt (`assets/reference/cartes.png`), découpée et nettoyée par `npm run bake:cards`.
-- **Personnages et casino** : modèles 3D originaux, créés par le code de ce dépôt d'après les planches de référence du propriétaire. Ces planches ne servent pas de texture et ne sont pas affichées dans le jeu.
+- **Personnages, casino et place** : modèles 3D originaux, créés par le code de ce dépôt d'après les planches de référence du propriétaire pour le casino et ses joueurs. Ces planches ne servent pas de texture et ne sont pas affichées dans le jeu.
 - **Textures et bruitages** : créés par le code.
 - **Musiques** : « Welcome to the Casino » (menu) et « Whist Game Theme » (partie), créées avec Suno et fournies par le propriétaire du dépôt (`public/music`).
 
