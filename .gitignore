@@ -5,3 +5,4 @@ dist-serveur
 .DS_Store
 test-output
 e2e-captures
+.wrangler

@@ -1,0 +1,19 @@
+// Hébergement du jeu et des parties entre amis sur Cloudflare Workers. Marche à suivre : docs/SERVEUR.md
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "whist-game",
+  "main": "server/cloudflare.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "build": { "command": "npm run build" },
+  "assets": {
+    "directory": "dist",
+    "binding": "SITE",
+    // Les WebSockets arrivent sur « / » : le Worker doit la voir avant les fichiers ; il découpe aussi la musique.
+    "run_worker_first": ["/", "/sante", "/serveur.json", "/music/*"]
+  },
+  "durable_objects": { "bindings": [{ "name": "TABLES", "class_name": "Tables" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Tables"] }],
+  // Autres sites autorisés à jouer sur ce serveur, séparés par des virgules.
+  "vars": { "ORIGINES": "https://thomasbloo.github.io" }
+}

@@ -23,7 +23,7 @@ npm run build && npm run serveur
 
 Chacun ouvre l'adresse « Sur le même réseau » affichée dans le terminal, puis **Jouer entre amis**. L'hôte crée une table, partage le code ou le lien, choisit les règles et le lieu ; des bots occupent les chaises libres. Une coupure ou une page rechargée ramène au même siège.
 
-Pour jouer à distance, ou depuis le site GitHub Pages, le serveur doit être en ligne : voir [docs/SERVEUR.md](docs/SERVEUR.md).
+Pour jouer à distance, ou depuis le site GitHub Pages, le serveur doit être en ligne. Le plus simple est de l'héberger gratuitement sur Cloudflare, depuis un navigateur : voir [docs/SERVEUR.md](docs/SERVEUR.md).
 
 ## Commandes
 
@@ -37,7 +37,7 @@ Pour jouer à distance, ou depuis le site GitHub Pages, le serveur doit être en
 | `npm run serveur` | Serveur des parties entre amis, qui sert aussi `dist/`, sur le port 8787 |
 | `npm run build:serveur` | Compilation du serveur en un seul fichier, `dist-serveur/serveur.mjs` |
 | `npm run e2e` | Partie solo pilotée dans Chromium, à lancer après `npm run build` ; `E2E_LIEU=place` pour la jouer sur la place ; demande [Playwright](https://playwright.dev) |
-| `npm run e2e:amis` | Partie entre deux navigateurs sur le serveur compilé, après `npm run build` |
+| `npm run e2e:amis` | Partie entre deux navigateurs sur le serveur compilé, après `npm run build` ; `E2E_SERVEUR=cloudflare` pour la version Cloudflare |
 | `npm run bake` | Régénère textures, personnages et éclairage précalculé (plusieurs minutes, inutile pour jouer) |
 
 ## Publier sur GitHub Pages
@@ -90,7 +90,7 @@ Options à ajouter : `&joueurs=5`, `&donneur=0..5`, `&graine=42`, `&niveau=diffi
 | `src/scene/camera.ts`, `director.ts`, `post.ts` | Caméra, mise en scène des événements, halo |
 | `src/app` | Contrôleurs de partie (`match.ts` en solo, `online.ts` et `friends.ts` entre amis), commandes, sauvegarde |
 | `src/net` | Messages échangés avec le serveur, connexion et reprise après coupure |
-| `server` | Serveur des parties entre amis : salons, sièges, bots remplaçants |
+| `server` | Serveur des parties entre amis : salons, sièges, bots remplaçants ; `index.ts` pour Node.js, `cloudflare.ts` pour Cloudflare |
 | `src/ui`, `src/audio` | Interface HTML et sons |
 | `tools` | Fabrication hors ligne des modèles, textures et éclairage ; essai dans le navigateur |
 

@@ -1,6 +1,7 @@
 // Partie entre amis pilotée dans deux vrais navigateurs, sur le serveur compilé qui sert aussi le jeu.
 // Vérifie le salon, l'arrivée, la carte au front sur le fil, les gestes, la recharge, la coupure et le départ de l'hôte.
 // Usage : npm run build && npm run e2e:amis   (E2E_OUT=dossier pour garder des captures)
+//         E2E_SERVEUR=cloudflare npm run e2e:amis   (même parcours sur la version Cloudflare, exécutée ici par Wrangler)
 import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -10,10 +11,13 @@ try { pw = require('playwright'); } catch { pw = createRequire('/opt/node22/lib/
 
 const PORT = Number(process.env.E2E_PORT ?? 4180), base = `http://localhost:${PORT}/`, OUT = process.env.E2E_OUT;
 if (OUT) mkdirSync(OUT, { recursive: true });
-const server = spawn(process.execPath, ['dist-serveur/serveur.mjs'], { stdio: 'ignore', env: { ...process.env, PORT: String(PORT), SITE: 'dist' } });
+const env = { ...process.env, PORT: String(PORT), SITE: 'dist', WRANGLER_SEND_METRICS: 'false', CI: '1' };
+const server = process.env.E2E_SERVEUR === 'cloudflare'
+  ? spawn(process.execPath, ['node_modules/wrangler/bin/wrangler.js', 'dev', '--port', String(PORT)], { stdio: 'ignore', env })
+  : spawn(process.execPath, ['dist-serveur/serveur.mjs'], { stdio: 'ignore', env });
 for (let i = 0; ; i++) {
   try { if ((await fetch(`${base}sante`)).ok && (await fetch(base)).ok) break; } catch { /* pas encore prêt */ }
-  if (i > 60) throw new Error('Le serveur ne répond pas : lancer « npm run build » d’abord.');
+  if (i > 160) throw new Error('Le serveur ne répond pas : lancer « npm run build » d’abord.');
   await new Promise((r) => setTimeout(r, 250));
 }
 const browser = await pw.chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
