@@ -1,8 +1,9 @@
-import { Quaternion, Vector3 } from 'three';
-import { sortHand, type Card, type Suit } from '../engine/cards';
+import { MathUtils, Quaternion, Vector3 } from 'three';
+import { sortHand, suitOf, type Card, type Suit } from '../engine/cards';
+import { trickWinner } from '../engine/rules';
 import type { SeatEvent, SeatView } from '../engine/view';
 import { cardQuat, type SeatActor } from './actor';
-import type { CardProp } from './cards/cards';
+import { CARD_H, type CardProp } from './cards/cards';
 import { goal } from './characters/character';
 import type { Stage } from './stage';
 import { ease } from './tween';
@@ -13,6 +14,9 @@ export type SoundCue = 'flick' | 'slide' | 'place' | 'gather' | 'shuffle' | 'tur
 const H = TABLE.height, TOP = H + 0.0012;
 /** Écart entre cartes empilées : un paquet entier reste bas et ne masque pas le pli. */
 const DECK_T = 0.0005;
+const { clamp } = MathUtils;
+/** Inclinaison des cartes du pli. */
+const TILT = 0.45;
 const DOWN = new Vector3(0, -1, 0);
 const UP = new Vector3(0, 1, 0);
 
@@ -29,6 +33,8 @@ export class Director {
   private won: number[] = [];
   private bids: (number | null)[] = [];
   onSound: (cue: SoundCue, volume?: number) => void = () => {};
+  /** Atout de la donne, public, pour désigner la carte en tête. */
+  private trump: Suit | null = null;
   /** Temps d'exposition d'un pli complet, en secondes à vitesse normale. */
   trickHold = 1.5;
 
@@ -71,6 +77,7 @@ export class Director {
         // Seul le contrat gagnant reste sur le tapis : il vaut désormais annonce.
         this.stage.clearBids(event.seat);
         this.bids[event.seat] = event.proposal.count;
+        this.trump = event.proposal.suit;
         this.stage.setMedallion(event.proposal.suit, true);
         this.onSound('chime');
         this.count();
@@ -118,6 +125,7 @@ export class Director {
   private async deal(e: Extract<SeatEvent, { type: 'dealStarted' }>, alive: () => boolean): Promise<void> {
     const { tweens, cards } = this.stage;
     const dealer = this.actors[e.dealer]!;
+    this.trump = null;
     this.stage.setMedallion(null, false);
     this.stage.setTurn(null);
     this.stage.setDealer(e.dealer, true);
@@ -226,6 +234,7 @@ export class Director {
     if (!prop) return;
     this.onSound('turn');
     prop.face = card;
+    this.trump = suitOf(card);
     const flat = cardQuat(UP, this.actors[this.localSeat]!.tablePoint(-1, 0, 0).setY(0));
     const y = TOP + (this.center.length - 1) * DECK_T + 0.001;
     await tweens.move(prop, { pos: new Vector3(0, y, 0), quat: flat, scale: 1.08 }, 0.6, { arc: 0.11 });
@@ -316,20 +325,31 @@ export class Director {
 
   /** Les cartes du pli sont grossies pour rester lisibles sur un téléphone. */
   private get trickScale(): number {
-    return this.actors.length <= 4 ? 1.55 : 1.42;
+    return this.actors.length <= 4 ? 2.15 : 1.8;
   }
 
   private slot(seat: number, order: number): { pos: Vector3; quat: Quaternion } {
     const n = this.actors.length;
     const a = this.actors[seat]!;
-    const r = n <= 4 ? (a.local ? 0.215 : 0.250) : a.local ? 0.235 : 0.305;
+    const r = n <= 4 ? (a.local ? 0.315 : 0.265) : a.local ? 0.325 : 0.315;
     const pos = a.tablePoint(r, 0, TOP + 0.0004 + order * 0.0007);
+    // Les cartes de côté se rapprochent du joueur local et restent dans un écran étroit.
+    const me = this.stage.local;
+    if (me && !a.local) {
+      const right = me.tablePoint(0, 1, 0).setY(0), near = me.tablePoint(1, 0, 0).setY(0);
+      const x = pos.dot(right);
+      pos.addScaledVector(right, clamp(x, -0.245, 0.245) - x).addScaledVector(near, n <= 4 ? 0.07 * Math.min(1, Math.abs(x) / 0.2) : pos.dot(near) > 0.05 ? 0.09 : 0);
+    }
     // Orientée vers son propriétaire, mais adoucie pour rester lisible par le joueur local.
     let d = a.angle - (this.stage.local?.angle ?? 0);
     while (d > Math.PI / 2 + 0.01) d -= Math.PI;
     while (d < -Math.PI / 2 - 0.01) d += Math.PI;
-    const ang = (this.stage.local?.angle ?? 0) + d * 0.42 + (((seat * 37 + order * 17) % 7) - 3) * 0.012;
-    return { pos, quat: cardQuat(UP, new Vector3(-Math.sin(ang), 0, -Math.cos(ang))) };
+    const ang = (this.stage.local?.angle ?? 0) + d * 0.08 + (((seat * 37 + order * 17) % 7) - 3) * 0.012;
+    // Inclinée vers le joueur local, bord bas posé sur le tapis : elle se lit d'un coup d'œil.
+    const up = new Vector3(-Math.sin(ang), 0, -Math.cos(ang));
+    const normal = UP.clone().multiplyScalar(Math.cos(TILT)).addScaledVector(up, -Math.sin(TILT));
+    pos.y += (CARD_H / 2) * this.trickScale * Math.sin(TILT);
+    return { pos, quat: cardQuat(normal, up) };
   }
 
   private async playCard(seat: number, card: Card, blind: boolean, alive: () => boolean): Promise<void> {
@@ -397,11 +417,18 @@ export class Director {
     }, 0, prop);
     if (!alive()) return;
     prop.glow = prop.bend = prop.dim = 0;
+    this.showLeader();
     this.onSound('place');
     a.right = a.left = null;
     a.lean = 0;
 
     await this.wait(0.12);
+  }
+
+  /** Un liseré doré suit la carte qui gagnerait le pli en l'état. */
+  private showLeader(): void {
+    const best = this.trick.length > 1 ? trickWinner(this.trick.map((t) => ({ seat: t.seat, card: t.prop.face! })), this.trump).seat : null;
+    for (const t of this.trick) t.prop.glow = t.seat === best ? 0.7 : 0;
   }
 
   private async collect(winner: number, alive: () => boolean): Promise<void> {
@@ -467,6 +494,7 @@ export class Director {
     this.center = [];
     this.trick = [];
     this.stage.setDealer(view.dealer, false);
+    this.trump = view.trump;
     this.stage.setMedallion(view.turnUp === null && view.trump !== null ? view.trump : null, false);
     this.stage.clearBids();
     this.won = [...view.won];
@@ -533,6 +561,7 @@ export class Director {
       p.scale.setScalar(this.trickScale);
       this.trick.push({ seat: t.seat, prop: p });
     });
+    this.showLeader();
   }
 
   /** Attitude du joueur dont c'est le tour. */

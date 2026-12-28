@@ -164,7 +164,7 @@ export function rulesDialog(): void {
     h('table.grid', null, h('thead', null, h('tr', null, h('th', null, 'Annonce'), h('th', null, 'Réalisé'), h('th', null, 'Points'))),
       h('tbody', null, row(0, 0, '+5'), row(1, 1, '+5'), row(2, 2, '+10'), row(3, 3, '+15'), row(3, 4, '−5'), row(3, 1, '−10'), row(0, 2, '−10'), row(8, 8, '+40'))),
     h('h3', null, 'Les commandes'),
-    h('p', null, 'Glisse pour tourner la tête. Touche une carte pour la choisir, touche-la encore ou valide pour la jouer. Touche un joueur pour le regarder de près.'),
+    h('p', null, 'Glisse pour tourner la tête. Touche une carte pour la choisir, une autre pour changer d’avis, puis « Jouer » pour la poser. Touche un joueur pour le regarder de près.'),
     h('p', null, 'Au clavier : F ta main, T la table, C recentrer, G les émotes, J le carnet, Échap le menu. Les flèches choisissent une carte ou un jeton, Entrée valide.'),
     h('p.note', null, `De ${HOUSE_RULES.minPlayers} à ${HOUSE_RULES.maxPlayers} joueurs, chacun pour soi, sans argent.`))]);
 }

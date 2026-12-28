@@ -314,9 +314,8 @@ export class Game {
       if (v.legal.type === 'play') {
         if (v.legal.cards.length === 1) {
           this.select(v.legal.cards[0]!);
-          this.preselected = true;
         }
-        this.hint('jouer', 'Touche une carte, puis touche-la encore', 4.5);
+        this.hint('jouer', 'Touche une carte, puis « Jouer »', 4.5);
       }
       if (v.legal.type === 'playBlind') this.hint('poser', 'Pose ta carte pour la découvrir', 4);
     }
@@ -442,15 +441,12 @@ export class Game {
     return me && me.selected !== null ? me.hand[me.selected]?.face ?? null : null;
   }
   /** Carte proposée d'office parce qu'elle est seule permise : un toucher isolé ne doit pas la jouer. */
-  private preselected = false;
   /** Toucher une carte : la première fois la choisit, la seconde la joue. */
   tapCard(card: Card): void {
-    if (card === this.selectedCard && !this.preselected) this.confirm();
-    else this.select(card);
+    this.select(card);
   }
   select(card: Card | null): void {
     const me = this.stage.local;
-    this.preselected = false;
     if (!me) return;
     const i = card === null ? -1 : me.hand.findIndex((p) => p.face === card);
     if (i >= 0 && me.selected !== i) this.audio.play('slide', 0.35);
@@ -587,10 +583,11 @@ export class Game {
     }
     if (this.mode !== 'table') return;
     if (this.zoomSeat !== null) actors[this.zoomSeat]!.headPosition(rig.zoomTarget!);
-    this.liftHand();
+    this.liftHand(dt);
     this.placeChips();
     // Plaques nominatives, posées sur le bord de la table devant chacun.
     const w = this.canvas.clientWidth, h0 = this.canvas.clientHeight;
+    const boxes: { x: number; y: number }[] = [];
     const pinned = { [-1]: [] as SeatActor[], 1: [] as SeatActor[] };
     const view = rig.camera.getWorldDirection(new Vector3());
     const heading = Math.atan2(-view.x, -view.z);
@@ -606,20 +603,35 @@ export class Game {
       const off = angleDelta(heading, Math.atan2(-d.x, -d.z));
       const pad = 58;
       if (Math.abs(off) > 1.2 || s.x < pad - 40 || s.x > w - pad + 40) pinned[off > 0 ? -1 : 1].push(a);
-      else this.hud.placeSeat(a.seat, Math.max(pad, Math.min(w - pad, s.x)), Math.max(70, Math.min(h0 - 84, s.y)), this.zoomSeat === null || this.zoomSeat === a.seat, false);
+      else {
+        const at = { x: Math.max(pad, Math.min(w - pad, s.x)), y: Math.max(70, Math.min(h0 - 84, s.y)) };
+        boxes.push(at);
+        this.hud.placeSeat(a.seat, at.x, at.y, this.zoomSeat === null || this.zoomSeat === a.seat, false);
+      }
     }
     // Voisins hors du champ : leur plaque reste accrochée au bord de l'écran, de leur côté.
     for (const side of [-1, 1] as const) {
-      pinned[side].forEach((a, k) => this.hud.placeSeat(a.seat, side < 0 ? 62 : w - (rig.portrait ? 62 : 136), h0 * (rig.portrait ? 0.40 : 0.46) + k * 50, this.zoomSeat === null, true));
+      const x = side < 0 ? 62 : w - (rig.portrait ? 62 : 136), all = this.rackArea;
+      let y = h0 * (rig.portrait ? 0.40 : 0.46);
+      const last = y + (pinned[side].length - 1) * 50;
+      // Ni sur la plaque d'un voisin déjà placée…
+      for (const b of boxes.sort((p, q) => q.y - p.y)) if (pinned[side].length && Math.abs(b.x - x) < 120 && b.y > y - 36 && b.y < last + 36) y = b.y - 38 - (last - y);
+      // … ni sur les jetons.
+      const tall = (pinned[side].length - 1) * 50;
+      if (x + 62 > all.left && x - 62 < all.right && y + tall + 16 > all.top && y - 16 < all.bottom) y = Math.max(84, all.top - 20 - tall);
+      pinned[side].forEach((a, k) => this.hud.placeSeat(a.seat, x, y + k * 50, this.zoomSeat === null, true));
     }
   }
 
   /** Rangée de jetons la plus haute à l'écran : les plaques s'en écartent. */
   private rackBox = { top: Infinity, left: Infinity, right: -Infinity };
+  /** Étendue de tous les jetons à l'écran. */
+  private rackArea = { top: Infinity, bottom: -Infinity, left: Infinity, right: -Infinity };
   /** Cale les boutons transparents sur les jetons en 3D. */
   private placeChips(): void {
     const { rack } = this.stage;
     this.rackBox = { top: Infinity, left: Infinity, right: -Infinity };
+    const all = (this.rackArea = { top: Infinity, bottom: -Infinity, left: Infinity, right: -Infinity });
     if (!rack.visible) return;
     const at = new Vector3(), side = this.stage.local!.tablePoint(0, 1, 0).setY(0);
     for (const key of this.hud.chipKeys) {
@@ -627,6 +639,10 @@ export class Game {
       const s = this.stage.toScreen(at), s2 = this.stage.toScreen(at.clone().addScaledVector(side, rack.spread.x));
       const w = Math.max(44, Math.hypot(s2.x - s.x, s2.y - s.y) - 2);
       this.hud.placeChip(key, s.x, s.y, w, 44);
+      all.top = Math.min(all.top, s.y - 24);
+      all.bottom = Math.max(all.bottom, s.y + 24);
+      all.left = Math.min(all.left, s.x - w / 2);
+      all.right = Math.max(all.right, s.x + w / 2);
       const b = this.rackBox;
       if (s.y < b.top - 12) this.rackBox = { top: s.y, left: s.x, right: s.x };
       else if (s.y < b.top + 12) this.rackBox = { top: Math.min(b.top, s.y), left: Math.min(b.left, s.x), right: Math.max(b.right, s.x) };
@@ -634,22 +650,16 @@ export class Game {
   }
 
   /** Garde les indices de ses cartes visibles au-dessus du panneau de choix, quel que soit l'écran. */
-  private liftHand(): void {
+  private liftHand(dt: number): void {
     const top = this.hud.panelTop, stage = this.stage, me = stage.local;
     const h0 = this.canvas.clientHeight;
     const mid = me?.hand[Math.floor(me.hand.length / 2)];
     let want = 0;
-    if (top !== null && mid && stage.rig.stance === 'neutral' && !stage.rig.zoomTarget) {
+    if (top !== null && mid && !stage.rig.bidding && stage.rig.stance === 'neutral' && !stage.rig.zoomTarget) {
       const edge = stage.toScreen(new Vector3(0, CARD_H / 2, 0).applyMatrix4(mid.matrixWorld)).y;
       want = Math.max(0, Math.min(0.13, stage.handLift + (edge - (top - Math.max(66, h0 * 0.11))) / (h0 * 2.2)));
     }
-    if (stage.rig.bidding && mid && stage.rig.stance === 'neutral' && !stage.rig.zoomTarget) {
-      // L'éventail se glisse entre les jetons et le panneau, indices toujours lisibles.
-      const edge = stage.toScreen(new Vector3(0, CARD_H / 2, 0).applyMatrix4(mid.matrixWorld)).y, gap = this.hud.bidGap;
-      const goalY = Math.max(gap.top + 6, gap.bottom - Math.max(48, h0 * 0.2));
-      want = Math.max(-0.10, Math.min(0.08, stage.handLift + (edge - goalY) / (h0 * 2.2)));
-    }
-    stage.handLift += (want - stage.handLift) * 0.2;
+    stage.handLift += (want - stage.handLift) * (1 - Math.exp(-12 * dt));
   }
 
   /** État de la partie pour les essais automatisés ; passe par la vue autorisée du joueur. */

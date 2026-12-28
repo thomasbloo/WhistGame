@@ -72,7 +72,7 @@ const cardPoint = (page, card) => page.evaluate((c) => {
 /** Joue comme une personne jusqu'à ce que `stop` soit vrai, en utilisant boutons et cartes à l'écran. */
 async function play(page, stop, touch = false) {
   const tap = (x, y) => (touch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
-  const seen = { trickHeld: 0, blindShown: false, illegalRefused: false, clicks: 0, dealEnds: 0 };
+  const seen = { trickHeld: 0, blindShown: false, illegalRefused: false, clicks: 0, dealEnds: 0, sizes: new Set() };
   const t0 = Date.now();
   let last = '', moved = Date.now();
   for (;;) {
@@ -112,6 +112,23 @@ async function play(page, stop, touch = false) {
         return [-16, 0, 16].some((d) => { const t = document.elementFromPoint(x, y + d); return t?.classList.contains('chip') && t !== b; });
       }).map((b) => b.getAttribute('aria-label')));
       if (mixed.length) problems.push(`jetons qui se chevauchent : ${mixed.join(', ')}`);
+      // Main et cartes restent sous les jetons, même tête baissée.
+      if (v.size > 1 && !seen.sizes.has(v.size)) {
+        seen.sizes.add(v.size);
+        const hidden = await page.evaluate(async () => {
+          const g = window.__whist, s = g.stage, was = s.rig.pitch, out = [];
+          for (const pitch of [0, -0.3, -1]) {
+            s.rig.pitch = pitch;
+            await new Promise((r) => setTimeout(r, 900));
+            const low = Math.max(...[...document.querySelectorAll('.chip')].map((b) => b.getBoundingClientRect()).map((r) => r.y + r.height / 2));
+            const top = Math.min(...s.local.hand.map((c) => s.toScreen(c.position.clone().set(0, 0.059, 0).applyMatrix4(c.matrixWorld)).y));
+            if (top < low + 8) out.push(`${pitch} : ${Math.round(low)} / ${Math.round(top)}`);
+          }
+          s.rig.pitch = was;
+          return out;
+        });
+        if (hidden.length) problems.push(`jetons cachés par la main (${v.size} cartes, regard ${hidden.join(', ')})`);
+      }
       const want = v.legal.forbidden === 0 ? 1 : 0;
       await page.getByRole('button', { name: `Annoncer ${want}`, exact: true }).click();
       if ((await dbg(page)).view.revision !== v.revision) problems.push('annonce envoyée sans confirmation');
@@ -145,6 +162,16 @@ async function play(page, stop, touch = false) {
         if (!q) break;
         const sel = await page.evaluate(() => window.__whist.selectedCard);
         if (sel === c) {
+          if (!seen.twice) {
+            // Toucher deux fois la même carte ne la joue pas.
+            await tap(q.x, q.y);
+            await page.waitForTimeout(300);
+            const q3 = await cardPoint(page, c);
+            if (q3) await tap(q3.x, q3.y);
+            await page.waitForTimeout(300);
+            seen.twice = true;
+            if ((await dbg(page)).view.revision !== v.revision) problems.push('carte jouée par un double toucher');
+          }
           await button(page, /^Jouer/).click();
           seen.clicks++;
           break;
@@ -267,11 +294,11 @@ async function portrait() {
   const rev = (await dbg(q)).view.revision;
   await q.touchscreen.tap(at.x, at.y);
   const big = q.locator('.peek .bigcard');
-  const shown = await big.isVisible();
+  const until = (state) => big.waitFor({ state, timeout: 5000 }).then(() => true, () => false);
+  const shown = await until('visible');
   await q.waitForTimeout(300);
   if (shown) await q.touchscreen.tap(195, 420);
-  await q.waitForTimeout(200);
-  check(shown && !(await big.isVisible()) && (await dbg(q)).view.revision === rev, 'atout affiché en grand puis refermé, sans jouer de carte');
+  check(shown && (await until('hidden')) && (await dbg(q)).view.revision === rev, 'atout affiché en grand puis refermé, sans jouer de carte');
   await q.context().close();
 }
 

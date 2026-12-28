@@ -61,9 +61,11 @@ export class Hud {
   private readonly handList = h('div.sr', { role: 'group', 'aria-label': 'Ta main' });
   private readonly last = h('div.last.plate');
   private readonly walk = h('div.walk');
-  private readonly peek = h('button.peek', { type: 'button', // Au doigt, le toucher qui ouvre la carte produit aussitôt un clic sur elle : on l'ignore.
-    onclick: () => { if (performance.now() - this.peekAt > 250) this.showTrump(false); } });
-  private peekAt = 0;
+  private readonly peek = h('button.peek', { type: 'button', // Au doigt, le toucher qui ouvre la carte produit ensuite un clic sur elle, parfois tardif :
+    // seul un toucher commencé sur la carte (ou le clavier) la referme.
+    onpointerdown: () => { this.peekArmed = true; },
+    onclick: (e: MouseEvent) => { if (this.peekArmed || e.detail === 0) this.showTrump(false); } });
+  private peekArmed = false;
   private seats: HTMLElement[] = [];
   private widths: (number | null)[] = [];
   private toolsTop = Infinity;
@@ -216,7 +218,7 @@ export class Hud {
     if (!v || v.trump === null || !this.revealed) on = false;
     this.peek.hidden = !on;
     if (!on) return;
-    this.peekAt = performance.now();
+    this.peekArmed = false;
     const suit = v!.trump!;
     fill(this.peek, v!.turnUp !== null ? bigCard(v!.turnUp) : h('span.bigcard.emblem', null, suitMark(suit)), h('span.name', null, `Atout ${SUIT_NAME[suit]}`));
     this.peek.focus({ preventScroll: true });
@@ -380,7 +382,7 @@ export class Hud {
     const draw = () => {
       const n = this.picked[0] ? Number(this.picked[0].slice(1)) : null;
       this.onConfirm = n === null ? null : () => this.on.act({ type: 'bid', seat: 0, value: n });
-      this.open(v.blind ? 'slim bids front' : 'slim bids',
+      this.open('slim bids front',
         n === null && h('div.talk', null,
           h('p.ask', null, v.blind ? 'Penses-tu gagner le pli ?' : 'Combien de plis ?'),
           (why || placed.length > 0) && h('p.sub', null, why ? h('span.why', null, `${forbidden} interdit : total de ${v.size}`) : `${sum} annoncé${sum > 1 ? 's' : ''} pour ${v.size}`)),

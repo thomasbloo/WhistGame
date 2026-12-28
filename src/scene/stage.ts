@@ -45,6 +45,7 @@ export class Stage {
 
   /** Relève l'éventail quand un panneau de choix occupe le bas de l'écran. */
   handLift = 0;
+  private headShown = true;
 
   private model: Character | null = null;
   private modelShadow: Mesh | null = null;
@@ -543,7 +544,11 @@ export class Stage {
     this.updateWalk(dt);
     this.rig.update(dt);
     // La tête du joueur disparaît quand la caméra y entre, jamais avant.
-    if (this.local) this.local.char.showHead(this.rig.seatBlend < 1 && this.rig.camera.position.distanceTo(this.local.headPosition()) > 0.45);
+    if (this.local) {
+      this.headShown = this.rig.seatBlend < 1 && this.rig.camera.position.distanceTo(this.local.headPosition()) > 0.45;
+      this.local.char.showHead(this.headShown);
+      if (!this.local.seated) this.local.char.subjective = this.headShown ? null : 'limbs';
+    }
     const view = this.localHandView();
     for (const a of this.actors) if (a.present) a.update(dt, a.local && a.seated ? view : null);
     this.time += dt;
@@ -551,6 +556,11 @@ export class Stage {
     this.world.animate(this.time);
     this.updateModel(dt);
     for (const c of this.counters) c.update(dt, this.time);
+    if (this.rack.visible) {
+      const c = this.rack.nearEdge();
+      this.rig.chips.r = Math.hypot(c.x, c.z);
+      this.rig.chips.y = c.y;
+    }
     this.rack.update(dt, this.local?.angle ?? 0, this.rig.camera, this.canvas.clientHeight || innerHeight);
     const mat = this.turnGlow.material as MeshBasicMaterial;
     const a = this.turnSeat === null ? null : this.actors[this.turnSeat];
@@ -562,13 +572,18 @@ export class Stage {
     }
   }
 
+  /** Droite qui va de l'œil au premier rang de jetons, en distance au centre de la table. */
+  private sightLine(): { eyeR: number; eyeY: number; r: number; y: number } {
+    const e = this.rig.eye(), c = this.rack.nearEdge();
+    return { eyeR: Math.hypot(e.x, e.z), eyeY: e.y, r: Math.hypot(c.x, c.z), y: c.y };
+  }
   private localHandView(): LocalHandView {
     const cam = this.rig.camera;
     const fov = cam.fov;
     const dist = 0.42;
     return {
-      width: 2 * dist * Math.tan(MathUtils.degToRad(fov) / 2) * cam.aspect, stance: this.rig.stance, portrait: this.rig.portrait, yaw: this.rig.yaw, lift: this.handLift,
-      cameraMatrix: cam.matrixWorld, fov,
+      width: 2 * dist * Math.tan(MathUtils.degToRad(fov) / 2) * cam.aspect, stance: this.rig.stance, portrait: this.rig.portrait, yaw: this.rig.yaw, lift: this.handLift, under: this.rig.bidding && this.rack.visible ? this.sightLine() : null,
+      inside: !this.headShown, cameraMatrix: cam.matrixWorld, fov,
     };
   }
 

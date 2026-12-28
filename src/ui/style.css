@@ -246,7 +246,7 @@ select { font: inherit; color: inherit; background: #2b1d10; border: 1px solid v
 @media (max-height: 520px), (max-aspect-ratio: 85/100) {
   .corner .roomy { display: none; }
   .status { gap: 8px; padding: 4px 10px 4px 5px; } .trump { width: 28px; height: 34px; } .trump .suit { font-size: 21px; } .lines, .lines strong { font-size: 13px; line-height: 1.2; }
-  .last { top: calc(66px + var(--sat)); }
+  .last { top: calc(66px + var(--sat)); } .status .round { position: relative; width: 32px; height: 32px; } .status .round::after { content: ""; position: absolute; inset: -6px; } .status .round .icon { width: 18px; height: 18px; }
   .seat { min-height: 26px; padding: 1px 9px; gap: 6px; font-size: 13px; } .seat::after { inset: -9px; } .seat .score b { font-size: 15px; } .seat small { font-size: 12px; }
   .seat .mini, .mine .mini { width: 21px; height: 29px; margin-left: -5px; border-radius: 3px; } .seat .mini b, .seat .mini i, .mine .mini b, .mine .mini i { font-size: 13px; }
   .dealer { width: 16px; height: 16px; font-size: 10px; }

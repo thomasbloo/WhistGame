@@ -22,6 +22,10 @@ export interface LocalHandView {
   portrait: boolean;
   yaw: number;
   lift: number;
+  /** Pendant les annonces : ligne de vue sous laquelle tenir son jeu pour ne couvrir aucun jeton. */
+  under: { eyeR: number; eyeY: number; r: number; y: number } | null;
+  /** La caméra est dans la tête du joueur. */
+  inside: boolean;
   cameraMatrix: Matrix4;
   fov: number;
 }
@@ -34,6 +38,9 @@ const HOLDS = {
 } as const;
 /** Écran étroit : l'éventail s'éloigne et se cale en bas à gauche, sans couvrir jetons ni pli. */
 const TABLE_PORTRAIT = { x: 0.118, y: -0.485, z: 0.42, scale: 0.85 };
+
+/** Plus près de l'œil, l'éventail rapetisse d'autant et garde sa largeur à l'écran. */
+const PULL_SHRINK = 1.9;
 
 /** Un joueur attablé : son corps, son éventail, sa carte au front et ses plis. */
 export class SeatActor {
@@ -76,6 +83,7 @@ export class SeatActor {
   private twist = 0;
   private back = 0;
   private lifted = 0;
+  private pull = 0;
   private time = Math.random() * 50;
 
   constructor(readonly seat: number, count: number, readonly char: Character, readonly local: boolean, scene: Object3D, facing = false) {
@@ -110,11 +118,37 @@ export class SeatActor {
     if (this.local && v) {
       const h = v.portrait && v.stance === 'table' ? TABLE_PORTRAIT : HOLDS[v.stance], port = v.portrait && v.stance === 'neutral';
       const p = new Vector3(h.x, this.eye.y + h.y - (port ? 0.022 : 0) + v.lift, this.eye.z + h.z - (port ? 0.015 : 0));
+      // Les plus petits ne trempent pas leur jeu dans le tapis.
+      p.y = Math.max(p.y, TABLE.height + 0.075);
+      this.pull = v.under ? this.duck(p, h.scale, v.under, v.portrait) : 0;
       return { pos: p, normal: new Vector3(0, this.eye.y, this.eye.z).sub(p) };
     }
     const sway = Math.sin(this.time * 0.7) * 0.004;
     const peek = this.gaze === 'cards' ? 0.018 : 0;
     return { pos: new Vector3(0, Math.max(TABLE.height + 0.135, this.char.seatedChin - 0.155 + sway + peek), this.char.build.chestZ + 0.175), normal: new Vector3(-0.04, 0.40, -1) };
+  }
+
+  /**
+   * Abaisse l'éventail sous la ligne de vue des jetons. S'il devait toucher le tapis, le joueur
+   * le ramène vers lui : plus près de l'œil, il a de la place. Calcul direct, sans rétroaction.
+   */
+  private duck(p: Vector3, scale: number, s: NonNullable<LocalHandView['under']>, portrait: boolean): number {
+    const slope = (s.eyeY - s.y) / (s.eyeR - s.r), y0 = p.y, z0 = p.z;
+    let pull = 0;
+    for (; ; pull += 0.01) {
+      p.z = z0 - pull;
+      const half = (CARD_H / 2) * scale * (1 - pull * PULL_SHRINK);
+      let rise = half, back = 0;
+      for (let i = 0; i < 4; i++) {
+        // Haut de la carte du milieu, une fois l'éventail tourné vers les yeux.
+        const line = s.eyeY - slope * (s.eyeR - (this.radius - p.z - back)) - 0.022 - 0.08 * Math.abs(p.x) - rise;
+        p.y = portrait ? Math.min(y0, line) : Math.min(y0 + 0.10, line);
+        const dy = this.eye.y - p.y, dz = p.z - this.eye.z, d = Math.hypot(dy, dz);
+        rise = (half * dz) / d;
+        back = (half * dy) / d;
+      }
+      if (pull >= 0.18 || p.y - rise > TABLE.height + 0.012) return pull;
+    }
   }
 
   private layoutHand(dt: number, v: LocalHandView | null): void {
@@ -124,7 +158,7 @@ export class SeatActor {
     const k = 1 - Math.exp(-7 * dt);
     this.fan.position.lerp(pose.pos, k);
     this.fan.quaternion.slerp(q, k);
-    this.fan.scale.setScalar(damp(this.fan.scale.x, this.local && v ? HOLDS[v.stance].scale : 1, 7, dt));
+    this.fan.scale.setScalar(damp(this.fan.scale.x, this.local && v ? HOLDS[v.stance].scale * (1 - this.pull * PULL_SHRINK) : 1, 7, dt));
     if (n === 0) return;
     const target = new Vector3(), tq = new Quaternion();
     const kc = 1 - Math.exp(-11 * dt);
@@ -258,8 +292,8 @@ export class SeatActor {
     const base = new Vector3(Math.sin(g) * low, Math.cos(g) * low - this.fanR, 0);
     const tilt = g - m * (local ? 0.62 : 0.72); // doigts vers le haut et l'intérieur
     const f = new Vector3(Math.sin(tilt), Math.cos(tilt), local ? -0.10 : -0.02).normalize();
-    // Cartes tenues plus bas quand l'éventail rapetisse : les doigts ne le dépassent pas.
-    base.addScaledVector(f, -(0.088 + (local ? 0.16 * Math.max(0, 1 - sc) : 0)) * h).add(new Vector3(m * 0.012 * h, 0, -0.026 * h));
+    // Cartes tenues plus bas quand l'éventail rapetisse ou que la main est grande : les doigts ne le dépassent pas.
+    base.addScaledVector(f, -(0.088 + (local ? 0.16 * Math.max(0, 1 - sc) + 0.13 * Math.max(0, h - 1) : 0)) * h).add(new Vector3(m * 0.012 * h, 0, -0.026 * h));
     return {
       pos: base.multiplyScalar(sc).applyQuaternion(q).add(this.fan.position), fingers: f.applyQuaternion(q),
       dorsal: new Vector3(m * 0.12, 0, -1).applyQuaternion(q), pose: local ? 'hold' : 'fan', elbow: local ? 0.35 : 0.45,
@@ -313,8 +347,8 @@ export class SeatActor {
         this.twist = damp(this.twist, this.forehead && v ? clamp(v.yaw, -1.3, 1.3) * 0.9 : 0, 12, dt);
         this.back = damp(this.back, this.forehead ? 1 : 0, 6, dt);
         this.lifted = 0.38 * this.back;
-        // Le buste relevé passerait devant les yeux : cravate, col ou collier selon la tenue.
-        ch.armsOnly = this.back > 0.02;
+        // L'œil est dans le buste : cravate, col ou épaules passeraient devant dès qu'on baisse la tête.
+        ch.subjective = !v || !v.inside ? null : this.back > 0.02 ? 'arms' : 'limbs';
         const yaw = this.angle + this.twist, r = 0.12 * this.back, R0 = this.radius;
         ch.root.rotation.y = yaw + Math.PI;
         ch.root.position.set(Math.sin(this.angle) * R0 + Math.sin(yaw) * r, this.lifted, Math.cos(this.angle) * R0 + Math.cos(yaw) * r);

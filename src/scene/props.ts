@@ -216,6 +216,11 @@ export class ChipRack {
   get spread(): { x: number; z: number; r: number } {
     return { ...this.spacing, r: CHIP_R * this.size };
   }
+  /** Bord du rang le plus proche du joueur, au milieu de la rangée. */
+  nearEdge(out = new Vector3()): Vector3 {
+    return this.root.localToWorld(out.set(0, 0, this.near + CHIP_R * this.size));
+  }
+  private near = 0.4;
   /** Position d'un jeton dans le monde. */
   point(key: string, out = new Vector3()): Vector3 | null {
     const s = this.slots.find((x) => x.key === key);
@@ -250,15 +255,17 @@ export class ChipRack {
     // comme sur le présentoir d'un croupier, jusqu'à 45 px d'écart à l'écran.
     const back = lines.length - 1;
     // Le présentoir s'avance alors vers le joueur : la retourne, au centre, reste découverte.
-    const front = 0.37 + (this.rows.length > 1 ? (cam.aspect < 1 ? 0.12 : 0.03) : cam.aspect < 1 ? 0.23 : 0.13) * clamp((this.step * back) / 0.04, 0, 1), z0 = front - back * sz;
+    // Le besoin se mesure toujours au même endroit : s'il dépendait de l'avancée, les jetons
+    // sauteraient d'une position à l'autre à chaque image.
+    const y = (z: number, h: number) => (0.5 - probe.set(0, h, z).applyMatrix4(this.root.matrixWorld).project(cam).y * 0.5) * heightPx;
+    // Mesuré sur la rangée la plus lointaine, la plus tassée.
+    const rise = (z: number) => clamp((45 - (y(z + sz, 0) - y(z, 0))) / Math.max(1, (y(z, 0) - y(z, 0.02)) / 0.02), 0, 0.075);
+    const need = back > 0 ? rise(0.37 - back * sz) * back : 0;
+    const front = 0.37 + (this.rows.length > 1 ? (cam.aspect < 1 ? 0.12 : 0.03) : cam.aspect < 1 ? 0.23 : 0.13) * clamp(need / 0.04, 0, 1), z0 = front - back * sz;
     // Une longue rangée s'écarte du compteur du joueur, posé à sa droite.
     const shift = Math.min(0, 0.385 - ((lines[back]?.length ?? 0) * sx) / 2);
-    if (back > 0) {
-      const y = (z: number, h: number) => (0.5 - probe.set(0, h, z).applyMatrix4(this.root.matrixWorld).project(cam).y * 0.5) * heightPx;
-      // Mesuré sur la rangée la plus lointaine, la plus tassée.
-      const flat = y(z0 + sz, 0) - y(z0, 0), rise = (y(z0, 0) - y(z0, 0.02)) / 0.02;
-      this.step = clamp((45 - flat) / Math.max(1, rise), 0, 0.075);
-    } else this.step = 0;
+    this.step = back > 0 ? rise(z0) : 0;
+    this.near = front;
     this.stand(lines, sx, sz, z0, shift);
     let n = 0;
     lines.forEach((line, row) => line.forEach((_, i) => {

@@ -22,6 +22,8 @@ export class CameraRig {
   blind = false;
   /** Jetons d'annonce présents sur le tapis. */
   bidding = false;
+  /** Premier rang de jetons : distance au centre et hauteur. */
+  readonly chips = { r: 0.5, y: 0.76 };
   motion = true;
   seatAngle = 0;
   /** Œil réel du personnage assis : hauteur, et distance au centre de la table. */
@@ -63,8 +65,12 @@ export class CameraRig {
     } else if (this.mode === 'seat') {
       const k = this.zoomTarget ? 0.5 : 1;
       this.yaw = clamp(this.yaw - dx * k, -1.75, 1.75);
-      this.pitch = clamp(this.pitch - dy * k, -0.75, 0.75);
+      this.pitch = clamp(this.pitch - dy * k, this.lowest - this.stanceNow.pitch, 0.75);
     }
+  }
+  /** Inclinaison la plus basse : le bord inférieur de l'image s'arrête aux genoux. */
+  private get lowest(): number {
+    return Math.max(-1.05, degToRad(this.stanceNow.fov) / 2 - 1.15);
   }
   recenter(): void {
     this.yaw = this.pitch = 0;
@@ -95,6 +101,11 @@ export class CameraRig {
       : this.stance === 'table' ? { pitch: port ? -0.34 : -0.33, fwd: -0.14, up: 0.05, fov: port ? 72 : 57 }
         : this.blind ? { pitch: port ? -0.20 : -0.17, fwd: -0.14, up: 0.02, fov: port ? 74 : 62 }
           : { pitch: port ? -0.40 : -0.345, fwd: -0.14, up: 0.04, fov: port ? 80 : 57 };
+    if (this.bidding && !port && !this.blind && this.stance === 'neutral') {
+      // Écran couché : le regard descend un peu pour garder la main visible sous les jetons.
+      const down = Math.atan2(this.eyeY + s.up - this.chips.y, this.eyeR - s.fwd - this.chips.r);
+      base.pitch = Math.min(base.pitch, Math.atan(0.5 * Math.tan(degToRad(base.fov) / 2)) - down);
+    }
     for (const key of ['pitch', 'fwd', 'up', 'fov'] as const) s[key] = damp(s[key], base[key], 5.5, dt);
     this.sy = damp(this.sy, this.yaw, 14, dt);
     this.sp = damp(this.sp, this.pitch, 14, dt);
@@ -102,7 +113,7 @@ export class CameraRig {
     const seatPos = this.eye();
     const seatQ = new Quaternion();
     {
-      let yaw = this.seatAngle + this.sy, pitch = clamp(s.pitch + this.sp, -1.2, 0.55);
+      let yaw = this.seatAngle + this.sy, pitch = clamp(s.pitch + this.sp, Math.min(s.pitch, this.lowest), 0.55);
       if (this.zoomTarget) {
         const d = this.zoomTarget.clone().sub(seatPos);
         yaw = Math.atan2(-d.x, -d.z) ;
